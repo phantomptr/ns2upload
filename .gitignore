@@ -1,0 +1,62 @@
+# Machine-specific state, diagnostics, captures, and backups
+.local/
+.env
+.env.*
+!.env.example
+*.local
+*.log
+*.pcap
+*.pcapng
+*.bak
+*.backup
+backups/
+captures/
+
+# Credentials and console secrets
+.ssh/
+*.pem
+*.key
+prod.keys
+title.keys
+console.keys
+
+# macOS and editors
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# JavaScript / TypeScript
+node_modules/
+.npm/
+coverage/
+*.tsbuildinfo
+
+# Generated builds and console artifacts
+/build/
+/dist/
+/out/
+.cache/
+*.o
+*.a
+*.so
+*.dylib
+*.elf
+*.nro
+*.nso
+*.civapp
