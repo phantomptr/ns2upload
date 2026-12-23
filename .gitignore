@@ -60,3 +60,9 @@ coverage/
 *.nro
 *.nso
 *.civapp
+
+# Build output of the helper and the engine
+helper/build/
+helper/probe/build/
+helper/tests/build/
+engine/target/

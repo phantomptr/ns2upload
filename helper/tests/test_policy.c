@@ -1,0 +1,21 @@
+#include <assert.h>
+#include <stdio.h>
+
+#include "policy.h"
+
+int main(void) {
+    static const char *const open_to_all[] = {"/switch", "/switch/app.nro", "/ns2test", "/config/other", "/Nintendo2",
+                                              "/kaihen-backup", "/a~1", "/switch/ns2upload", "/x..y/...z"};
+    static const char *const kept[] = {"/", "/config", "/config/", "/CONFIG", "/config/ns2upload", "/Config/NS2Upload/peers",
+                                       "/config/NS2UPL~1/identity", "", "switch", "sdmc:/switch", "/switch/../config/ns2upload",
+                                       "/switch/./a", "/switch//a", "/a:b"};
+    static const char *const read_only[] = {"/Nintendo", "/nintendo/Contents", "/kaihen", "/KAIHEN/bin/hen/main"};
+    size_t i;
+#define EACH(list) for (i = 0; i < sizeof list / sizeof *list; i++)
+    EACH(open_to_all) assert(policy_may_read(open_to_all[i]) && policy_may_write(open_to_all[i]));
+    EACH(kept) assert(!policy_may_read(kept[i]) && !policy_may_write(kept[i]));
+    EACH(read_only) assert(policy_may_read(read_only[i]) && !policy_may_write(read_only[i]));
+    assert(policy_may_read(NS2_LOG_FILE) && !policy_may_write(NS2_LOG_FILE));
+    puts("policy ok");
+    return 0;
+}

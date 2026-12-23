@@ -1,0 +1,15 @@
+[workspace]
+members = ["crates/ns2-cli"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+version = "0.0.1"
+
+[workspace.dependencies]
+# The same version as the third_party/ava1 submodule's tag, which the helper is built from: move both together.
+ava1 = "=1.0.23"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
+
+[profile.release]
+debug = "line-tables-only"
