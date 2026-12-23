@@ -108,6 +108,7 @@ Saves come before the app because they are the reason to install it, and the com
 - Files copied to the console get the time of copying, not their own date.
 - Copying from one folder of the console to another through AVA1 (`job.copy`) must stay off: the card gives every file the same inode number, which its loop check relies on.
 - AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
+- **Updating a folder can get stuck** (AVA1 bug, also in 1.0.23 on Linux; reproduced by the AVA1 session, no fix scheduled). If the power goes, or a journal write fails, at the moment a changed folder starts to be sent again, every later send of it ends with "the destination is not empty". The folder on the console keeps its old contents, undamaged. Needs a fix in AVA1 before phase 2 relies on updates; sending under a new job id may get around it (not tried).
 - Sleep, handheld mode and the wired network are untested.
 
 ## Open decisions
