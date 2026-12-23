@@ -10,7 +10,7 @@ It shares its engine and app with PS5Upload and PS4Upload, so one app can look a
 
 ### What other kaiHEN homebrew taught us (2026-12-23)
 
-Read: 20 READMEs of about 157 projects that mention kaiHEN, and the 150 or so entries of the brewstore catalog. Nothing below was run by us, and the figures are the projects' own.
+Read: 14 READMEs, some in part, plus the one-line descriptions of about 100 of the 157 GitHub projects that match "kaihen" and of the brewstore catalog. Nothing below was run by us, and the figures are the projects' own.
 
 | Already done well by others | So NS2Upload |
 |---|---|
