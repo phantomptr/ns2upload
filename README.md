@@ -1,6 +1,6 @@
 # ns2upload
 
-Looks after a Switch 2 from your computer: files, homebrew, and next saves, captures and mods. The sibling of [PS5Upload](https://github.com/phantomptr/ps5upload) and [PS4Upload](https://github.com/phantomptr/ps4upload), for consoles running [kaiHEN](https://github.com/ouncebrew/kaihen).
+A time machine for a Switch 2 (planned: versions of your saves and homebrew setup, kept on your computer), and verified file transfers (working). The sibling of [PS5Upload](https://github.com/phantomptr/ps5upload) and [PS4Upload](https://github.com/phantomptr/ps4upload), for consoles running [kaiHEN](https://github.com/ouncebrew/kaihen).
 
 > Early development. There is a helper for the console and a command-line client; no app yet.
 
