@@ -89,9 +89,11 @@ jobs:
         run: |
           "out/$NAME/ns2upload$EXE" --state "$RUNNER_TEMP/state" --no-open &
           for _ in $(seq 20); do curl -fsS http://localhost:19410/api/state && break; sleep 1; done
-          curl -fsS http://localhost:19410/ | grep -q "<title>NS2Upload</title>"
+          page=$(curl -fsS http://localhost:19410/)
+          [[ $page == *"<title>NS2Upload</title>"* ]]
           kill %1
-          "out/$NAME/ns2$EXE" 2>&1 | grep -q "usage: ns2"
+          said=$("out/$NAME/ns2$EXE" 2>&1 || true) # it ends with an error when it is not told what to do
+          [[ $said == *"usage: ns2"* ]]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: "computer-${{ matrix.name }}", path: out, if-no-files-found: error, retention-days: 7 }
 
