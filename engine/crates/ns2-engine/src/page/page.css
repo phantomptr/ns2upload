@@ -82,7 +82,7 @@ label small { display: block; font-weight: 400; margin-top: .25rem; }
 input:not([type=checkbox]) { display: block; width: 100%; margin-top: .3rem; font: inherit; color: inherit; background: var(--field); border: 1.5px solid var(--rail); border-radius: .5rem; padding: .55rem .7rem; min-height: 2.75rem; }
 input[type=checkbox] { width: 1.15rem; height: 1.15rem; margin: 0 .5rem 0 0; vertical-align: -.2rem; }
 #code { font-size: 1.5rem; letter-spacing: .15em; width: 9.5rem; }
-#code-row button { margin-top: .6rem; }
+#pair > * + * { margin-top: .6rem; }
 #phone img { display: block; background: #fff; border-radius: .5rem; margin: .5rem 0; }
 .error:empty { display: none; }
 body.drop { outline: .4rem dashed var(--now); outline-offset: -.8rem; }

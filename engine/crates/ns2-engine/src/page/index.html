@@ -19,11 +19,11 @@
       <h2 id="console">Looking for the console</h2>
       <p id="console-more"></p>
       <form id="pair" hidden>
-        <button type="button" id="ask-code">Show a code on the TV</button>
-        <label id="code-row" hidden>Code on the TV
-          <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" size="7">
-          <button>Pair</button>
+        <label>Code on the TV
+          <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" size="7" required>
         </label>
+        <p class="error" role="alert"></p>
+        <button>Pair</button>
       </form>
       <div id="job" role="status" hidden>
         <p id="job-line"></p>

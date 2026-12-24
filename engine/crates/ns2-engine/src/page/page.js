@@ -34,8 +34,9 @@ let state, versions = [], chosen, seenJob, asked = false;
 
 const sentences = {
   unset: () => ['Where is your Switch 2?', 'Open NS2Upload on the console. It shows its address on the TV: enter it in the settings.'],
-  away: (c) => ['The console is not there', /pair/i.test(c.why) ? 'It does not know this computer yet. On the console press Y, Pair a device.' : 'Open NS2Upload on the console. Its backups can still be looked at here.'],
-  unpaired: () => ['The console does not know this computer yet', 'On the console press Y, Pair a device. Then ask for a code.'],
+  away: () => ['The console is not there', 'Open NS2Upload on the console. Its backups can still be looked at here.'],
+  stranger: () => ['The console does not know this computer yet', 'Press Y, Pair a device, on the console. A code comes up on the TV.'],
+  code: () => ['Pair with the console', 'It shows a code on the TV now. Type it here, once for this computer.'],
   here: (c) => [`${c.name} is here`, `System ${c.firmware}`],
 };
 
@@ -44,9 +45,9 @@ function showNow() {
   const [title, more] = sentences[c.state](c);
   $('console').textContent = title;
   $('console-more').textContent = more;
-  $('pair').hidden = c.state !== 'unpaired';
+  if ($('pair').hidden === (c.state === 'code')) { $('pair').hidden = c.state !== 'code'; if (c.state === 'code') $('code').focus(); }
   $('backup').disabled = $('open-send').disabled = c.state !== 'here' || j.running;
-  $('acts').hidden = c.state === 'unset' || c.state === 'unpaired';
+  $('acts').hidden = c.state !== 'here' && c.state !== 'away';
   $('job').hidden = !j.running;
   $('job').classList.toggle('button', !!j.button);
   if (j.running) {
@@ -224,16 +225,12 @@ $('open-settings').onclick = openSettings;
 $('open-send').onclick = () => openSend();
 $('backup').onclick = () => call('/api/backup', {}).catch(failed);
 $('stop').onclick = () => call('/api/stop', {}).catch(failed);
-$('ask-code').onclick = async () => {
-  try {
-    if (!(await call('/api/pair', {})).paired) { $('code-row').hidden = false; $('code').focus(); }
-  } catch (e) { $('console-more').textContent = e.message; }
-};
 $('pair').onsubmit = async (e) => {
   e.preventDefault();
-  try { await call('/api/code', { code: $('code').value }); } catch (err) { $('console-more').textContent = `${err.message}. Ask for a new code.`; }
+  const error = $('pair').querySelector('.error');
+  error.textContent = '';
+  try { await call('/api/code', { code: $('code').value }); } catch { error.textContent = `That did not work. The TV shows a new code: type that one.`; }
   $('code').value = '';
-  $('code-row').hidden = true;
 };
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });

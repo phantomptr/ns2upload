@@ -34,8 +34,10 @@ pub enum Console {
     Away {
         why: String,
     },
-    /// It answers and does not know this computer.
-    Unpaired,
+    /// It answers and does not know this computer, and nobody has allowed pairing there.
+    Stranger,
+    /// It shows a code on the TV, for `enter_code`.
+    Code,
     Here {
         name: String,
         firmware: String,
@@ -77,7 +79,7 @@ pub struct App {
     pub console: Mutex<Console>,
     pub job: Mutex<Job>,
     task: Mutex<Option<tokio::task::AbortHandle>>,
-    /// The console shows a code. It is asked for again after `CODE_LASTS`.
+    /// The code the console shows. Another one is asked for after `CODE_LASTS`.
     code: Mutex<Option<(CodeWanted, Hold, Instant)>>,
     /// The settings changed, or the console was paired: look again.
     look: Notify,
@@ -288,26 +290,8 @@ impl App {
         transfer::list(&self.client(None)?, path).await
     }
 
-    /// Asks the console for a code, which it shows on the TV. True: it knows this computer already.
-    pub async fn pair(self: &Arc<Self>) -> Res<bool> {
-        *self.code.lock().unwrap() = None;
-        let c = self.client(None)?;
-        let hold = c.hold().await?;
-        match c.pair().await? {
-            Pairing::Known(s) => {
-                s.close().await;
-                self.look.notify_one();
-                Ok(true)
-            }
-            Pairing::Code(wanted) => {
-                *self.code.lock().unwrap() = Some((wanted, hold, Instant::now()));
-                self.look.notify_one();
-                Ok(false)
-            }
-        }
-    }
     pub async fn enter_code(&self, code: &str) -> Res<()> {
-        let (wanted, _hold, _) = self.code.lock().unwrap().take().ok_or("ask for a code first")?;
+        let (wanted, _hold, _) = self.code.lock().unwrap().take().ok_or("that code is no longer shown: use the one on the TV now")?;
         let r = wanted.enter(code).await;
         self.look.notify_one();
         r
@@ -363,17 +347,20 @@ pub async fn watch(app: Arc<App>) {
                 }
                 Err(_) => None, // gone while we asked: the next look says so
             },
-            Ok(Pairing::Code(_)) => {
+            Ok(Pairing::Code(wanted)) => {
                 here.clear();
-                set(Console::Unpaired);
-                drop(hold);
-                // Asking again would put a new code on the TV each time.
-                app.look.notified().await;
+                *app.code.lock().unwrap() = Some((wanted, hold, Instant::now()));
+                set(Console::Code);
+                tokio::select! {
+                    () = tokio::time::sleep(CODE_LASTS) => {}
+                    () = app.look.notified() => {}
+                }
                 continue;
             }
             Err(e) => {
                 here.clear();
-                set(Console::Away { why: e.to_string() });
+                let why = e.to_string();
+                set(if why.contains("pairing") { Console::Stranger } else { Console::Away { why } });
                 None
             }
         };

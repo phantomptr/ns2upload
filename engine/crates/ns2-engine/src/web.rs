@@ -47,7 +47,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/phone.svg", get(phone))
         .route("/api/state", get(state))
         .route("/api/settings", post(settings))
-        .route("/api/pair", post(pair))
         .route("/api/code", post(code))
         .route("/api/backup", post(|State(a): Shared| async move { started(a.backup(None)) }))
         .route("/api/stop", post(|State(a): Shared| async move { a.stop()?; Answer::Ok(Json(json!({}))) }))
@@ -77,9 +76,6 @@ async fn phone(State(a): Shared) -> Response {
 async fn settings(State(a): Shared, Json(s): Json<Settings>) -> Answer {
     a.set(s)?;
     Ok(Json(json!({})))
-}
-async fn pair(State(a): Shared) -> Answer {
-    Ok(Json(json!({ "paired": a.pair().await? })))
 }
 #[derive(Deserialize)]
 struct Code {

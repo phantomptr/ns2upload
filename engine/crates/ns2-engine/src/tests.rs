@@ -146,7 +146,9 @@ async fn speaks_mcp() {
     assert!(ok && text.contains("app/app.nro"), "{text}");
     e.bench.console.refuse.store(true, std::sync::atomic::Ordering::SeqCst);
     e.bench.put("switch/app/app.nro", b"another one");
+    // It answers as soon as a person has to press the button, or with the end when that came first.
     let (ok, text) = e.tool("restore", json!({ "version": version, "what": "setup/switch" })).await;
-    assert!(!ok && text.contains("refused on the console"), "{text}");
+    assert!(if ok { text.contains("Press X on the console") } else { text.contains("refused on the console") }, "{text}");
+    e.until("refused", |s| s["job"]["error"].as_str().is_some_and(|e| e.contains("refused on the console"))).await;
     assert!(!e.tool("restore", json!({})).await.0 && !e.tool("nothing", json!({})).await.0);
 }
