@@ -59,7 +59,7 @@ static void on_end(const ava1_end_t *e) {
     fprintf(stderr, "[end] %s\n", line);
 }
 
-/* AVA1 keeps a transfer that has ended for 10 s, with half a dozen threads and their stacks. A backup is one transfer
+/* AVA1 keeps a transfer that has ended for 10 s, and one that was cut off for park_ms, with half a dozen threads and their stacks. A backup is one transfer
  * after the other, and the plugin has not the memory for all of these at once. */
 typedef struct {
     uint8_t id[AVA1_MAX_JOBS][16];
@@ -67,7 +67,9 @@ typedef struct {
 } ended_t;
 static void note_ended(ava1_job_t *j, void *ctx) {
     ended_t *e = ctx;
-    if (j->concluded_ms && e->n < AVA1_MAX_JOBS) memcpy(e->id[e->n++], j->id, 16);
+    uint64_t now = ava1_mono_ms();
+    /* Parked: its connection is gone. AVA1 keeps it for the next one, which goes on without that as well. */
+    if ((j->concluded_ms || (!j->attached && j->parked_at_ms && now > j->parked_at_ms + 1000)) && e->n < AVA1_MAX_JOBS) memcpy(e->id[e->n++], j->id, 16);
 }
 static void free_ended(void) {
     ended_t e;
@@ -75,7 +77,8 @@ static void free_ended(void) {
     e.n = 0;
     ava1_job_foreach(note_ended, &e);
     while (e.n-- > 0)
-        if ((j = ava1_job_find(e.id[e.n])) != NULL && ava1_job_retire_ended(j) != 0) ava1_job_put(j);
+        if ((j = ava1_job_find(e.id[e.n])) != NULL && ava1_job_retire_ended(j) != 0)
+            (void)ava1_job_retire_parked(j); /* not one that is still being opened: somebody else holds it */
     if (ava1_frame_pool_outstanding() == 0) ava1_frame_pool_trim(); /* the buffers it keeps for the next upload, 4 MiB each */
 }
 
@@ -171,8 +174,8 @@ int node_start(char *why, size_t cap) {
         dc.workers_max = 2;
         dc.budget = 12u << 20;
         dc.ctl_cap = 8u << 20;
-        /* A transfer that was cut off keeps its memory this long, not 10 minutes; it goes on without that. Longer than
-         * it takes to read the biggest folder: until then a new transfer counts as cut off, too. */
+        /* free_ended is much quicker; this is for what it may not touch. Longer than it takes to read the biggest
+         * folder: until then a new transfer counts as cut off, too. */
         dc.park_ms = 120000;
     }
     ava1_events_set_path(NS2_STATE_DIR "/events.txt");
