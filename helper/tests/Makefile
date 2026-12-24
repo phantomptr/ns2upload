@@ -21,4 +21,4 @@ build/test_swap: test_swap.c ../source/swap.c ../source/swap.h
 build/test_threads: test_threads.c ../source/nx_threads.c ../source/nx_threads.h
 	@mkdir -p build
 	sed 's/__real_pthread_create/limited_create/g; s/__real_pthread_join/counted_join/g; s/__real_pthread_attr_init/zero_attr_init/g' ../source/nx_threads.c > build/nx_threads_limited.c
-	$(CC) $(CFLAGS) -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=pthread_cond_wait,--wrap=pthread_attr_init test_threads.c build/nx_threads_limited.c -o $@ -lpthread
+	$(CC) $(CFLAGS) -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=pthread_attr_init test_threads.c build/nx_threads_limited.c -o $@ -lpthread

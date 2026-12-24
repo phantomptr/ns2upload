@@ -70,12 +70,6 @@ int main(void) {
         pthread_attr_destroy(&a);
     }
     assert(g_places == 40);
-    { /* a wait nobody ends */
-        pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
-        pthread_cond_t c = PTHREAD_COND_INITIALIZER;
-        pthread_mutex_lock(&m);
-        assert(pthread_cond_wait(&c, &m) == 0 && pthread_mutex_unlock(&m) == 0);
-    }
     puts("threads ok");
     return 0;
 }

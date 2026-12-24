@@ -4,7 +4,6 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
 
 int __real_pthread_join(pthread_t t, void **r);
 int __real_pthread_create(pthread_t *out, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
@@ -63,18 +62,6 @@ void nx_threads_each(void (*fn)(void *, void *, int)) {
     for (i = 0; i < MAX_THREADS; i++)
         if (g_all[i].start) fn((void *)g_all[i].id, g_all[i].start, g_all[i].joining);
     pthread_mutex_unlock(&g_mu);
-}
-
-/* AVA1 1.0.23 can miss the wake-up that ends a download's reader (it looks whether to stop, and only then takes
- * the lock and waits), and then closing hangs: 3 times of 3 after a client was cut off again and again. Waking
- * without a reason is allowed, and every caller has to look again; so no wait is longer than a second. */
-int __wrap_pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) {
-    struct timespec t;
-    int rc;
-    clock_gettime(CLOCK_REALTIME, &t);
-    t.tv_sec++;
-    rc = pthread_cond_timedwait(c, m, &t);
-    return rc == ETIMEDOUT ? 0 : rc;
 }
 
 static void *run(void *p) {

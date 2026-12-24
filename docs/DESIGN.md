@@ -174,7 +174,7 @@ The backup comes before the app because it is the reason to install it, and the 
 - Files copied to the console get the time of copying, not their own date.
 - Copying from one folder of the console to another through AVA1 (`job.copy`) must stay off: the card gives every file the same inode number, which its loop check relies on.
 - AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
-- **Updating a folder can get stuck** (AVA1 bug, also in 1.0.23 on Linux; reproduced by the AVA1 session, no fix scheduled). If the power goes, or a journal write fails, at the moment a changed folder starts to be sent again, every later send of it ends with "the destination is not empty". The folder on the console keeps its old contents, undamaged. Backups go the other way, and restores are uploaded to a new folder each time, so neither is affected; `ns2 send` is. Fixed on an AVA1 branch meant for 1.0.24.
+- Restores are uploaded to a new folder under a new job id each time, so an interrupted upload starts over. AVA1 1.0.24 would allow one id that resumes; not changed yet.
 - Sleep, handheld mode and the wired network are untested.
 
 ## Open decisions
