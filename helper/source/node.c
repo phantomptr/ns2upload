@@ -59,17 +59,15 @@ static void on_end(const ava1_end_t *e) {
     fprintf(stderr, "[end] %s\n", line);
 }
 
-/* AVA1 keeps a transfer that has ended for 10 s, and one that was cut off for park_ms, with half a dozen threads and their stacks. A backup is one transfer
- * after the other, and the plugin has not the memory for all of these at once. */
+/* AVA1 lets go of transfers that have ended about once a second. A backup is one short transfer after the other, each
+ * with half a dozen threads and their stacks, and the plugin has not the memory for a second's worth of them. */
 typedef struct {
     uint8_t id[AVA1_MAX_JOBS][16];
     int n;
 } ended_t;
 static void note_ended(ava1_job_t *j, void *ctx) {
     ended_t *e = ctx;
-    uint64_t now = ava1_mono_ms();
-    /* Parked: its connection is gone. AVA1 keeps it for the next one, which goes on without that as well. */
-    if ((j->concluded_ms || (!j->attached && j->parked_at_ms && now > j->parked_at_ms + 1000)) && e->n < AVA1_MAX_JOBS) memcpy(e->id[e->n++], j->id, 16);
+    if (j->concluded_ms && e->n < AVA1_MAX_JOBS) memcpy(e->id[e->n++], j->id, 16);
 }
 static void free_ended(void) {
     ended_t e;
@@ -77,8 +75,7 @@ static void free_ended(void) {
     e.n = 0;
     ava1_job_foreach(note_ended, &e);
     while (e.n-- > 0)
-        if ((j = ava1_job_find(e.id[e.n])) != NULL && ava1_job_retire_ended(j) != 0)
-            (void)ava1_job_retire_parked(j); /* not one that is still being opened: somebody else holds it */
+        if ((j = ava1_job_find(e.id[e.n])) != NULL && ava1_job_retire_ended(j) != 0) ava1_job_put(j);
     if (ava1_frame_pool_outstanding() == 0) ava1_frame_pool_trim(); /* the buffers it keeps for the next upload, 4 MiB each */
 }
 
@@ -170,13 +167,16 @@ int node_start(char *why, size_t cap) {
     dc.workers_start = 2;
     dc.workers_min = 1;
     dc.workers_max = 4; /* the filesystem service answers few requests at once */
-    if (g_game) { /* little memory, and a game may want the card */
+    dc.fd_limit = 512; /* known, so that AVA1 need not open files until the console refuses */
+    if (g_game) {      /* little memory, and a game may want the card */
         dc.workers_max = 2;
         dc.budget = 12u << 20;
         dc.ctl_cap = 8u << 20;
-        /* free_ended is much quicker; this is for what it may not touch. Longer than it takes to read the biggest
-         * folder: until then a new transfer counts as cut off, too. */
-        dc.park_ms = 120000;
+        dc.send_window = 8u << 20;
+        dc.send_ahead = 4u << 20;
+        dc.send_chunk = 1u << 20;
+        dc.park_ms = 1000; /* a transfer that was cut off goes on without what is kept for it here */
+        dc.fd_limit = 224;
     }
     ava1_events_set_path(NS2_STATE_DIR "/events.txt");
     if ((rc = ava1_data_start(&dc)) != 0) {

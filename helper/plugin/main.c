@@ -11,7 +11,6 @@
 
 #include "background.h"
 #include "node.h"
-#include "nx_posix.h"
 #include "nx_threads.h"
 #include "saves.h"
 
@@ -99,7 +98,6 @@ static void serve(Handle leave) {
         return;
     }
     node_in_background(game);
-    nx_posix_files = 224; /* AVA1 takes 128 less */
     if (node_start(trouble, sizeof trouble) != 0) fprintf(stderr, "[background] %s\n", trouble);
     for (tick = 1; R_FAILED(svcWaitSynchronizationSingle(leave, TICK_NS)); tick++) {
         node_state_t s;

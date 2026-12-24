@@ -1,13 +1,7 @@
 # The plugin, and the object that carries it into the program. Part of ../Makefile.
 # What the program has and the plugin has not: the screen, and the plugin.
 PLUGIN := $(BUILD)/plugin/main.o $(filter-out $(BUILD)/main.o $(BUILD)/background.o,$(OWN)) \
-	$(BUILD)/plugin/ava1_send.o $(filter-out %/ava1_send.o,$(AVA1_OBJ)) $(BUILD)/plugin_runtime.o $(BUILD)/plugin_server.o
-
-$(BUILD)/plugin/ava1_send.c: $(AVA1)/ava1_send.c plugin/small_send.sh
-	@mkdir -p $(@D)
-	sh plugin/small_send.sh $< > $@
-$(BUILD)/plugin/ava1_send.o: $(BUILD)/plugin/ava1_send.c source/nx_compat.h
-	$(CC) $(AVA1_CFLAGS) -MMD -c $< -o $@
+	$(AVA1_OBJ) $(BUILD)/plugin_runtime.o $(BUILD)/plugin_server.o
 
 # Without libounce's large allocator, whose fixed costs do not fit.
 $(BUILD)/plugin.elf: LDFLAGS += -Wl,--wrap=threadCreate -Wl,--wrap=threadStart -Wl,--wrap=svcSetThreadCoreMask
