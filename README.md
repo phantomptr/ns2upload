@@ -4,6 +4,8 @@ A time machine for your Switch 2. It copies your saves and your whole homebrew s
 
 It works in your browser on Windows, macOS and Linux, and needs a console running [kaiHEN](https://github.com/ouncebrew/kaihen). It is the sibling of [PS5Upload](https://github.com/phantomptr/ps5upload) and [PS4Upload](https://github.com/phantomptr/ps4upload).
 
+![The page: moments on the left, what was on the console then on the right, each with a button to put it back](docs/page.png)
+
 > Early version, tested on one Switch 2 (system 23.0.1). [What was tested, and what was not](docs/TESTING.md).
 
 **[Install and use it](docs/GUIDE.md)**

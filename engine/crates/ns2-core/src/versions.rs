@@ -105,8 +105,10 @@ impl Version {
     /// Whole or not at all.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let tmp = dir.join(format!("{RECORD}.new"));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::File::open(&tmp)?.sync_all()?;
+        let mut f = std::fs::File::create(&tmp)?;
+        io::Write::write_all(&mut f, &serde_json::to_vec_pretty(self)?)?;
+        f.sync_all()?; // with the file open for writing: Windows refuses it otherwise
+        drop(f);
         std::fs::rename(&tmp, dir.join(RECORD))
     }
 }

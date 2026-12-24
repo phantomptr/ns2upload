@@ -24,8 +24,8 @@ You can check a download against `SHA256SUMS.txt` on the release page.
 
 ## The first backup
 
-1. Open **Settings** on the page, enter the address the console shows, and save.
-2. Press **Y, Pair a device** on the console. A code comes up on the TV. Type it on the page. You do this once for each computer.
+1. The page asks for the console's address. Enter the one the TV shows, and save.
+2. A code comes up on the TV. Type it on the page. You do this once for each computer. For a second computer, press **Y, Pair a device** on the console first.
 3. The first backup starts by itself, or press **Back up now**. It copies everything and takes some minutes. Later ones take seconds.
 
 Backups go to the folder "NS2Upload backups" in your home folder; you can change that in the settings. They are ordinary files in ordinary folders.
