@@ -25,6 +25,56 @@ ty = "u16"
 value = 7
 doc = "RPC `card.list`: empty request, `CardList` reply: the top of the SD card, which AVA1 cannot be asked to send as one folder."
 
+# Putting files back: restore.begin, an upload to the folder it names, restore.ask, then restore.state until it
+# is no longer RESTORE_ASKING or RESTORE_WORKING. The upload holds `plan` (helper/source/swap.h) and `files/<n>`.
+[[const]]
+name = "METHOD_RESTORE_BEGIN"
+ty = "u16"
+value = 8
+doc = "RPC `restore.begin`: empty request, `RestoreBegun` reply. Forgets an earlier upload that was not used."
+
+[[const]]
+name = "METHOD_RESTORE_ASK"
+ty = "u16"
+value = 9
+doc = "RPC `restore.ask`: `RestoreAsk` request, empty reply. The console checks the plan and asks the person in front of it."
+
+[[const]]
+name = "METHOD_RESTORE_STATE"
+ty = "u16"
+value = 10
+doc = "RPC `restore.state`: empty request, `RestoreState` reply."
+
+[[const]]
+name = "RESTORE_IDLE"
+ty = "u8"
+value = 0
+doc = "`RestoreState.state`: nothing asked for."
+
+[[const]]
+name = "RESTORE_ASKING"
+ty = "u8"
+value = 1
+doc = "`RestoreState.state`: waiting for a button on the console."
+
+[[const]]
+name = "RESTORE_WORKING"
+ty = "u8"
+value = 2
+doc = "`RestoreState.state`: the files are being exchanged."
+
+[[const]]
+name = "RESTORE_DONE"
+ty = "u8"
+value = 3
+doc = "`RestoreState.state`: everything is in place."
+
+[[const]]
+name = "RESTORE_FAILED"
+ty = "u8"
+value = 4
+doc = "`RestoreState.state`: nothing was changed, or it was undone; `message` says why."
+
 [[const]]
 name = "SAVE_USER"
 ty = "u8"
@@ -85,3 +135,26 @@ fields = [
 name = "CardList"
 doc = "The `card.list` reply."
 fields = [{ name = "entries", ty = "records", of = "CardEntry", doc = "One per file or folder." }]
+
+[[struct]]
+name = "RestoreBegun"
+doc = "The `restore.begin` reply."
+fields = [{ name = "root", ty = "str", doc = "Where to upload the plan and the files." }]
+
+[[struct]]
+name = "RestoreAsk"
+doc = "What the console shows with its question."
+fields = [
+  { name = "what", ty = "str", doc = "What is put back: \"/switch/app\"." },
+  { name = "version", ty = "str", doc = "The version it comes from." },
+]
+
+[[struct]]
+name = "RestoreState"
+doc = "How a restore stands."
+fields = [
+  { name = "state", ty = "u8", doc = "One of `RESTORE_*`." },
+  { name = "done", ty = "u32", doc = "Steps of the plan done." },
+  { name = "total", ty = "u32", doc = "Steps in the plan." },
+  { name = "message", ty = "str", doc = "Why it failed." },
+]

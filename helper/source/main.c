@@ -5,7 +5,10 @@
 #include <switch.h>
 #include <unistd.h>
 
+#include "ava1_ns2_gen.h"
 #include "node.h"
+#include "nx_threads.h"
+#include "restore.h"
 
 /* Every thread waiting in a socket call holds one session; past this many the next call waits for one
  * (measured: helper/probe). An upload with N lanes needs up to 2N + 3 (AVA1). */
@@ -26,6 +29,7 @@ static void draw(const char *trouble) {
     static char tail[NODE_LOG_LINES][NODE_LOG_COLS];
     struct in_addr ip = {.s_addr = (in_addr_t)gethostid()};
     node_state_t s;
+    restore_view_t r;
     int i;
     printf("\x1b[1;1H\x1b[36;1mNS2Upload\x1b[0m helper " NODE_VERSION "\x1b[K\n\x1b[K\n");
     if (trouble) {
@@ -40,9 +44,23 @@ static void draw(const char *trouble) {
     else printf("Connected  nobody\x1b[K\n");
     if (s.asking[0]) printf("Pairing    %s wants to connect. Code: \x1b[33;1m%06u\x1b[0m\x1b[K\n", s.asking, (unsigned)s.code);
     else printf("Pairing    %s\x1b[K\n", s.pairing_open ? "open, connect from your computer now" : "closed");
+    restore_view(&r);
+    if (r.state == AVA1_RESTORE_ASKING) {
+        printf("\x1b[K\n\x1b[33;1mPut back %s\x1b[0m\x1b[K\n  from the backup of %s\x1b[K\n", r.what, r.version);
+        printf("  %u files are written and %u deleted%s.\x1b[K\n", (unsigned)r.puts, (unsigned)r.dels, r.save ? " in this SAVE" : " on the SD card");
+        printf("  The computer has just backed up what is there now.\x1b[K\n\x1b[K\n");
+        printf("  \x1b[32;1mX Put it back\x1b[0m    \x1b[31;1mB No\x1b[0m\x1b[K\n\x1b[J");
+        consoleUpdate(NULL);
+        return;
+    }
+    if (r.state == AVA1_RESTORE_WORKING)
+        printf("\x1b[K\n\x1b[33;1mPutting back %s: %u of %u. Do not switch the console off.\x1b[0m\x1b[K\n", r.what, (unsigned)r.done, (unsigned)r.total);
+    else if (r.state == AVA1_RESTORE_DONE) printf("\x1b[K\n\x1b[32;1m%s is back\x1b[0m\x1b[K\n", r.what);
+    else if (r.state == AVA1_RESTORE_FAILED) printf("\x1b[K\n\x1b[31;1mNothing was put back. %s\x1b[0m\x1b[K\n", r.message);
     printf("\x1b[K\nY Pair a device    + Close\x1b[K\n\x1b[K\n");
     log_tail(tail);
     for (i = 0; i < NODE_LOG_LINES; i++) printf("\x1b[37;2m%.78s\x1b[0m\x1b[K\n", tail[i]);
+    printf("\x1b[J");
     consoleUpdate(NULL);
 }
 
@@ -64,13 +82,18 @@ int main(void) {
         u64 down;
         padUpdate(&pad);
         down = padGetButtonsDown(&pad);
-        if (down & HidNpadButton_Plus) break;
+        if ((down & HidNpadButton_Plus) && !restore_busy()) break;
+        if (down & (HidNpadButton_X | HidNpadButton_B)) restore_answer((down & HidNpadButton_X) != 0);
         if ((down & HidNpadButton_Y) && !trouble[0]) node_open_pairing();
         if (tick % 15 == 0) draw(trouble[0] ? trouble : NULL);
-        if (++tick % 60 == 0) log_flush();
+        if (++tick % 60 == 0) {
+            log_flush();
+            nx_threads_reap();
+        }
         svcSleepThread(16000000);
     }
 
+    while (restore_busy()) svcSleepThread(50000000); /* the system asked us to close */
     printf("\x1b[2J\x1b[1;1HClosing...\n");
     consoleUpdate(NULL);
     left = node_stop();

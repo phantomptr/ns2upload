@@ -17,6 +17,10 @@ int main(void) {
     EACH(kept) assert(!policy_may_read(kept[i]) && !policy_may_write(kept[i]));
     EACH(read_only) assert(policy_may_read(read_only[i]) && !policy_may_write(read_only[i]));
     assert(policy_may_read(NS2_LOG_FILE) && !policy_may_write(NS2_LOG_FILE));
+    assert(policy_may_restore("/kaihen/plugins/a.nso") && policy_may_restore("/switch/a") && !policy_may_restore("/Nintendo/a"));
+    EACH(kept) assert(!policy_may_restore(kept[i]));
+    assert(policy_may_write(NS2_RESTORE_DIR) && !policy_may_read(NS2_RESTORE_DIR) && !policy_may_write(NS2_STATE_DIR "/restore") &&
+           !policy_may_write(NS2_RESTORE_DIR "/../../identity") && !policy_may_restore(NS2_RESTORE_DIR));
     assert(policy_is_state_dir("/Config/ns2upload") && !policy_is_state_dir("/config/ns2upload/jobs") && !policy_is_state_dir("/config"));
     assert(policy_is_save(NS2_SAVES_DIR "/1/a") && policy_is_save(NS2_SAVES_DIR) && !policy_is_save(NS2_SAVES_DIR "2/a"));
     puts("policy ok");

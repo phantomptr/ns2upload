@@ -40,6 +40,8 @@ int policy_may_read(const char *path) {
 /* /Nintendo is the console's own: encrypted, and indexed by the system. /kaihen starts the homebrew
  * environment, and a half-replaced file there can keep it from starting. */
 int policy_may_write(const char *path) {
-    return plain(path) && !touches(path, NS2_STATE_DIR) && !touches(path, NS2_SAVES_DIR) && !touches(path, "/Nintendo") &&
-           !touches(path, "/kaihen");
+    return strcmp(path, NS2_RESTORE_DIR) == 0 || (policy_may_restore(path) && !touches(path, "/kaihen"));
+}
+int policy_may_restore(const char *path) {
+    return plain(path) && !touches(path, NS2_STATE_DIR) && !touches(path, NS2_SAVES_DIR) && !touches(path, "/Nintendo");
 }

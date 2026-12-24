@@ -103,7 +103,7 @@ impl Sink for Skipping {
     fn position(&self, d: &BTreeSet<u32>, p: &std::collections::BTreeMap<u32, RangeSet>) -> io::Result<()> { self.0.position(d, p) }
 }
 
-fn remove(p: &Path) -> io::Result<()> {
+pub fn remove(p: &Path) -> io::Result<()> {
     let r = match std::fs::symlink_metadata(p) {
         Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
         Ok(_) => std::fs::remove_file(p),
@@ -136,7 +136,7 @@ fn resumed(job: &Path, part: &Path, single: bool, m: &Manifest) -> Need {
         held: 0,
     }
 }
-fn hash(p: &Path) -> io::Result<String> {
+pub fn hash(p: &Path) -> io::Result<String> {
     let mut h = blake3::Hasher::new();
     h.update_reader(std::fs::File::open(p)?)?;
     Ok(h.finalize().to_hex().to_string())
@@ -389,7 +389,7 @@ fn folder_name(s: &str) -> String {
 }
 
 /// Where each save goes: `saves/<user>/<title id>`, the title id's folder as Hozon and emulators have it.
-fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
+pub fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
     let user = |s: &SaveInfo| match folder_name(&s.user) {
         _ if s.kind == ns2_gen::SAVE_CONSOLE => "Console".to_string(),
         n if n.is_empty() => "User".into(),
@@ -543,4 +543,4 @@ pub fn history(root: &Path) -> Res<Vec<Version>> {
 
 #[cfg(test)]
 #[path = "backup_tests.rs"]
-mod tests;
+pub mod tests;

@@ -88,7 +88,7 @@ impl Version {
     }
     pub fn load(dir: &Path) -> io::Result<Option<Self>> {
         let text = match std::fs::read(dir.join(RECORD)) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => return Ok(None),
             r => r?,
         };
         let bad = |e: String| io::Error::other(format!("{}: {e}", dir.join(RECORD).display()));

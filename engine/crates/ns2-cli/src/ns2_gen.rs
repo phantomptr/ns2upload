@@ -14,6 +14,22 @@ pub const METHOD_SAVE_OPEN: u16 = 5;
 pub const METHOD_SAVE_CLOSE: u16 = 6;
 /// RPC `card.list`: empty request, `CardList` reply: the top of the SD card, which AVA1 cannot be asked to send as one folder.
 pub const METHOD_CARD_LIST: u16 = 7;
+/// RPC `restore.begin`: empty request, `RestoreBegun` reply. Forgets an earlier upload that was not used.
+pub const METHOD_RESTORE_BEGIN: u16 = 8;
+/// RPC `restore.ask`: `RestoreAsk` request, empty reply. The console checks the plan and asks the person in front of it.
+pub const METHOD_RESTORE_ASK: u16 = 9;
+/// RPC `restore.state`: empty request, `RestoreState` reply.
+pub const METHOD_RESTORE_STATE: u16 = 10;
+/// `RestoreState.state`: nothing asked for.
+pub const RESTORE_IDLE: u8 = 0;
+/// `RestoreState.state`: waiting for a button on the console.
+pub const RESTORE_ASKING: u8 = 1;
+/// `RestoreState.state`: the files are being exchanged.
+pub const RESTORE_WORKING: u8 = 2;
+/// `RestoreState.state`: everything is in place.
+pub const RESTORE_DONE: u8 = 3;
+/// `RestoreState.state`: nothing was changed, or it was undone; `message` says why.
+pub const RESTORE_FAILED: u8 = 4;
 /// `SaveInfo.kind`: belongs to one user.
 pub const SAVE_USER: u8 = 1;
 /// `SaveInfo.kind`: shared by the console's users.
@@ -290,11 +306,123 @@ impl Message for CardList {
     }
 }
 
+/// The `restore.begin` reply.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RestoreBegun {
+    /// Where to upload the plan and the files.
+    pub root: String,
+}
+
+impl Message for RestoreBegun {
+    const NAME: &'static str = "RestoreBegun";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.str(&self.root)?;
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.root = r.str()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
+/// What the console shows with its question.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RestoreAsk {
+    /// What is put back: "/switch/app".
+    pub what: String,
+    /// The version it comes from.
+    pub version: String,
+}
+
+impl Message for RestoreAsk {
+    const NAME: &'static str = "RestoreAsk";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.str(&self.what)?;
+        w.str(&self.version)?;
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.what = r.str()?;
+        m.version = r.str()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
+/// How a restore stands.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RestoreState {
+    /// One of `RESTORE_*`.
+    pub state: u8,
+    /// Steps of the plan done.
+    pub done: u32,
+    /// Steps in the plan.
+    pub total: u32,
+    /// Why it failed.
+    pub message: String,
+}
+
+impl Message for RestoreState {
+    const NAME: &'static str = "RestoreState";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.u8(self.state);
+        w.u32(self.done);
+        w.u32(self.total);
+        w.str(&self.message)?;
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.state = r.u8()?;
+        m.done = r.u32()?;
+        m.total = r.u32()?;
+        m.message = r.str()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
 /// The extension's conformance helpers.
 pub mod conformance {
 use super::*;
 /// Every message and struct, by name (conformance tests).
-pub const ALL: &[&str] = &["SaveInfo", "SaveList", "SaveRef", "SaveOpened", "SaveClosed", "CardEntry", "CardList", ];
+pub const ALL: &[&str] = &["SaveInfo", "SaveList", "SaveRef", "SaveOpened", "SaveClosed", "CardEntry", "CardList", "RestoreBegun", "RestoreAsk", "RestoreState", ];
 
 #[doc(hidden)]
 pub fn sample(name: &str, rng: &mut SplitMix) -> Option<Vec<u8>> {
@@ -306,6 +434,9 @@ pub fn sample(name: &str, rng: &mut SplitMix) -> Option<Vec<u8>> {
         "SaveClosed" => SaveClosed { too_deep: rng.next_u64() as u32, }.to_bytes().ok(),
         "CardEntry" => CardEntry { name: rng.ascii(20), folder: rng.next_u64() as u8, }.to_bytes().ok(),
         "CardList" => CardList { entries: vec![CardEntry::default(); rng.below(3) as usize], }.to_bytes().ok(),
+        "RestoreBegun" => RestoreBegun { root: rng.ascii(20), }.to_bytes().ok(),
+        "RestoreAsk" => RestoreAsk { what: rng.ascii(20), version: rng.ascii(20), }.to_bytes().ok(),
+        "RestoreState" => RestoreState { state: rng.next_u64() as u8, done: rng.next_u64() as u32, total: rng.next_u64() as u32, message: rng.ascii(20), }.to_bytes().ok(),
         _ => None,
     }
 }
@@ -323,6 +454,9 @@ pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Result<Vec<u8>, String>> {
         "SaveClosed" => rt::<SaveClosed>(bytes),
         "CardEntry" => rt::<CardEntry>(bytes),
         "CardList" => rt::<CardList>(bytes),
+        "RestoreBegun" => rt::<RestoreBegun>(bytes),
+        "RestoreAsk" => rt::<RestoreAsk>(bytes),
+        "RestoreState" => rt::<RestoreState>(bytes),
         _ => return None,
     })
 }

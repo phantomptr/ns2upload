@@ -13,7 +13,7 @@ CFLAGS := -g -O2 -std=gnu11 -ffunction-sections -fdata-sections $(ARCH) $(CPPFLA
 AVA1_CFLAGS := $(CFLAGS) -include source/nx_compat.h -DBLAKE3_USE_NEON=0
 LDFLAGS := -specs=$(LIBNX)/switch.specs $(ARCH) -Wl,--gc-sections \
 	-Wl,--wrap=open -Wl,--wrap=close -Wl,--wrap=fsync -Wl,--wrap=rename \
-	-Wl,--wrap=stat -Wl,--wrap=lstat -Wl,--wrap=opendir -Wl,--wrap=readdir
+	-Wl,--wrap=stat -Wl,--wrap=lstat -Wl,--wrap=opendir -Wl,--wrap=readdir -Wl,--wrap=pthread_create
 
 OWN := $(patsubst source/%.c,$(BUILD)/%.o,$(wildcard source/*.c source/gen/*.c))
 AVA1_SRC := $(filter-out %/ava1_chacha_avx2.c,$(wildcard $(AVA1)/ava1_*.c)) $(AVA1)/gen/ava1_gen.c \

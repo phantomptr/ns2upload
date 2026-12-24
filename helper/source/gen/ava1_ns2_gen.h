@@ -16,6 +16,22 @@
 #define AVA1_METHOD_SAVE_CLOSE 6ULL
 /* RPC `card.list`: empty request, `CardList` reply: the top of the SD card, which AVA1 cannot be asked to send as one folder. */
 #define AVA1_METHOD_CARD_LIST 7ULL
+/* RPC `restore.begin`: empty request, `RestoreBegun` reply. Forgets an earlier upload that was not used. */
+#define AVA1_METHOD_RESTORE_BEGIN 8ULL
+/* RPC `restore.ask`: `RestoreAsk` request, empty reply. The console checks the plan and asks the person in front of it. */
+#define AVA1_METHOD_RESTORE_ASK 9ULL
+/* RPC `restore.state`: empty request, `RestoreState` reply. */
+#define AVA1_METHOD_RESTORE_STATE 10ULL
+/* `RestoreState.state`: nothing asked for. */
+#define AVA1_RESTORE_IDLE 0ULL
+/* `RestoreState.state`: waiting for a button on the console. */
+#define AVA1_RESTORE_ASKING 1ULL
+/* `RestoreState.state`: the files are being exchanged. */
+#define AVA1_RESTORE_WORKING 2ULL
+/* `RestoreState.state`: everything is in place. */
+#define AVA1_RESTORE_DONE 3ULL
+/* `RestoreState.state`: nothing was changed, or it was undone; `message` says why. */
+#define AVA1_RESTORE_FAILED 4ULL
 /* `SaveInfo.kind`: belongs to one user. */
 #define AVA1_SAVE_USER 1ULL
 /* `SaveInfo.kind`: shared by the console's users. */
@@ -138,6 +154,57 @@ int ava1_card_list_decode(const uint8_t *buf, size_t len, ava1_card_list_t *m);
 int ava1_card_list_append(ava1_w_t *blob, const ava1_card_list_t *m);
 int ava1_card_list_next(ava1_r_t *it, ava1_card_list_t *out);
 int ava1_card_list_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* The `restore.begin` reply. */
+typedef struct {
+    /* Where to upload the plan and the files. */
+    const uint8_t *root;
+    uint16_t root_len;
+} ava1_restore_begun_t;
+
+int ava1_restore_begun_encode(const ava1_restore_begun_t *m, ava1_w_t *w);
+int ava1_restore_begun_decode(const uint8_t *buf, size_t len, ava1_restore_begun_t *m);
+
+int ava1_restore_begun_append(ava1_w_t *blob, const ava1_restore_begun_t *m);
+int ava1_restore_begun_next(ava1_r_t *it, ava1_restore_begun_t *out);
+int ava1_restore_begun_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* What the console shows with its question. */
+typedef struct {
+    /* What is put back: "/switch/app". */
+    const uint8_t *what;
+    uint16_t what_len;
+    /* The version it comes from. */
+    const uint8_t *version;
+    uint16_t version_len;
+} ava1_restore_ask_t;
+
+int ava1_restore_ask_encode(const ava1_restore_ask_t *m, ava1_w_t *w);
+int ava1_restore_ask_decode(const uint8_t *buf, size_t len, ava1_restore_ask_t *m);
+
+int ava1_restore_ask_append(ava1_w_t *blob, const ava1_restore_ask_t *m);
+int ava1_restore_ask_next(ava1_r_t *it, ava1_restore_ask_t *out);
+int ava1_restore_ask_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* How a restore stands. */
+typedef struct {
+    /* One of `RESTORE_*`. */
+    uint8_t state;
+    /* Steps of the plan done. */
+    uint32_t done;
+    /* Steps in the plan. */
+    uint32_t total;
+    /* Why it failed. */
+    const uint8_t *message;
+    uint16_t message_len;
+} ava1_restore_state_t;
+
+int ava1_restore_state_encode(const ava1_restore_state_t *m, ava1_w_t *w);
+int ava1_restore_state_decode(const uint8_t *buf, size_t len, ava1_restore_state_t *m);
+
+int ava1_restore_state_append(ava1_w_t *blob, const ava1_restore_state_t *m);
+int ava1_restore_state_next(ava1_r_t *it, ava1_restore_state_t *out);
+int ava1_restore_state_count(const uint8_t *p, uint32_t len, uint32_t *count);
 
 extern const char *const ava1_ns2_message_names[];
 extern const size_t ava1_ns2_message_count;

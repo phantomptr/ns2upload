@@ -5,20 +5,22 @@ mod names;
 #[rustfmt::skip]
 #[allow(dead_code)]
 mod ns2_gen;
+mod push;
+mod restore;
 mod versions;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ava1::gen;
 use ava1::manifest::{self, Manifest};
 use ava1::recv::{download_job, download_open, LocalSink, RecvOptions};
-use ava1::send::{send_job, Progress, SendError, SendOptions};
+use ava1::send::{Progress, SendError};
 use ava1::source::LocalSource;
 
-use client::{mib, show, Client, AWAY};
+use client::{mib, show, Client};
+use push::push;
 use versions::{changes, Change, How, Version};
 
 const USAGE: &str = "usage: ns2 [--state <folder>] <console address> <command>
@@ -35,6 +37,10 @@ const USAGE: &str = "usage: ns2 [--state <folder>] <console address> <command>
                           older versions stay, and only what changed is sent and takes space.
                           Copies of games are left out, and so is each <name> at the top of the card
                           (remembered for the next time; --without \"\" forgets them)
+
+  restore <folder>/<version>/<what>
+                          puts that part of a backup back: setup/switch/app, a save's folder, or setup for
+                          all of it. Backs up first, and asks on the console before it changes anything
 
 ns2 history <folder> [<version>]
                           the versions in a backup folder, or everything that changed in one
@@ -73,66 +79,16 @@ async fn send(c: &Client, src: &str, folder: &str) -> Res<()> {
     if let Some((a, b)) = names::clash(files.entries.iter().map(|e| e.path.as_str())) {
         return Err(format!("{a:?} and {b:?} would be one file on the SD card, which ignores upper and lower case").into());
     }
-    let source = Arc::new(source);
-
-    let mut session = Some(c.paired().await?);
-    let id = job_id(&session.as_ref().unwrap().peer_key(), &src, &dest);
-    let progress = Arc::new(Progress::default());
-    let started = Instant::now();
-    let shown = show(&progress, Arc::default());
-    let (mut best, mut moved) = (0, Instant::now());
-    let result = loop {
-        let why = match session.take() {
-            Some(s) => {
-                let mut o = SendOptions::upload(&dest);
-                o.progress = progress.clone();
-                o.persist = Some(c.state.join("send").join(ava1::hex::encode(&id)));
-                if single {
-                    o.flags |= gen::JF_SINGLE_FILE;
-                }
-                let r = send_job(&mut s.job(id), files.clone(), source.clone(), o).await;
-                s.close().await;
-                match r {
-                    Ok(done) if done.status == gen::STATUS_OK => break Ok(done),
-                    Ok(done) => break Err(format!("the console ended it ({}): {}", done.status, done.message.unwrap_or_default())),
-                    Err(SendError::Disconnected(why)) => why,
-                    Err(e @ SendError::OpenTimeout(_)) => e.to_string(),
-                    Err(SendError::Refused { status: gen::ERR_BUSY, message }) => message,
-                    Err(e) => break Err(e.to_string()),
-                }
-            }
-            None => match c.session().await {
-                Ok(s) if s.pairing_pending() => break Err("the console no longer knows this computer".into()),
-                Ok(s) => {
-                    session = Some(s);
-                    continue;
-                }
-                Err(e) => e.to_string(),
-            },
-        };
-        let durable = progress.bytes_durable.load(Relaxed);
-        if durable > best {
-            (best, moved) = (durable, Instant::now());
-        }
-        if moved.elapsed() > AWAY {
-            break Err(format!("the console did not come back: {why}. Run the same command to go on"));
-        }
-        eprintln!("  waiting for the console: {why}");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    };
-    shown.abort();
-    let done = result?;
-    let s = started.elapsed().as_secs_f64();
-    // What this run moved, not the job's size: a resumed job's earlier part cost no time now.
-    let sent = progress.bytes_sent.load(Relaxed);
+    let id = job_id(&c.paired().await?.peer_key(), &src, &dest);
+    let p = push(c, Arc::new(source), files, &dest, id, single).await?;
     println!(
-        "{dest}: {} files, {:.1} MiB in all. This run sent {:.1} MiB in {s:.1} s ({:.1} MiB/s), {:.1} MiB of it twice, up to {} lanes",
-        done.files,
-        mib(done.bytes),
-        mib(sent),
-        mib(sent) / s,
-        mib(done.resent),
-        done.max_lanes
+        "{dest}: {} files, {:.1} MiB in all. This run sent {:.1} MiB in {:.1} s ({:.1} MiB/s), {:.1} MiB of it twice",
+        p.done.files,
+        mib(p.done.bytes),
+        mib(p.sent),
+        p.seconds,
+        mib(p.sent) / p.seconds,
+        mib(p.done.resent),
     );
     Ok(())
 }
@@ -225,6 +181,17 @@ fn print_changes(all: &[Change]) {
     }
 }
 
+async fn put_back(c: &Client, path: &str) -> Res<()> {
+    let r = restore::restore(c, Path::new(path)).await?;
+    if r.written + r.deleted == 0 {
+        println!("{} is already as it was in that version", r.what);
+    } else {
+        println!("{} is back as it was: {} files written, {} deleted, all of it checked", r.what, r.written, r.deleted);
+        println!("What was there before is in the backup {}", r.before);
+    }
+    Ok(())
+}
+
 async fn make_backup(c: &Client, folder: &str, without: &[&str]) -> Res<()> {
     let mut names = vec![];
     for pair in without.chunks(2) {
@@ -304,6 +271,7 @@ async fn run() -> Res<()> {
         ["history", folder, version] => history(folder, Some(version)),
         [console, "list", path] => list(&Client::new(console, state)?, path).await,
         [console, "backup", folder, ref without @ ..] => make_backup(&Client::new(console, state)?, folder, without).await,
+        [console, "restore", path] => put_back(&Client::new(console, state)?, path).await,
         [console, "send", src, folder] => send(&Client::new(console, state)?, src, folder).await,
         [console, "get", path, folder] => get(&Client::new(console, state)?, path, folder).await,
         _ => Err(USAGE.into()),

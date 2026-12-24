@@ -427,6 +427,173 @@ int ava1_card_list_count(const uint8_t *p, uint32_t len, uint32_t *count) {
     return rc;
 }
 
+int ava1_restore_begun_encode(const ava1_restore_begun_t *m, ava1_w_t *w) {
+    ava1_w_str(w, m->root, m->root_len);
+    ava1_w_u16(w, 0);
+    return w->err;
+}
+
+int ava1_restore_begun_decode(const uint8_t *buf, size_t len, ava1_restore_begun_t *m) {
+    ava1_r_t r;
+    uint16_t ext_n, i;
+    memset(m, 0, sizeof(*m));
+    ava1_r_init(&r, buf, len);
+    m->root = ava1_r_str(&r, &m->root_len);
+    ext_n = ava1_r_u16(&r);
+    for (i = 0; i < ext_n && !r.err; i++) {
+        uint32_t vlen;
+        (void)ava1_r_u16(&r);
+        vlen = ava1_r_u32(&r);
+        (void)ava1_r_take(&r, vlen);
+    }
+    return ava1_r_finish(&r);
+}
+
+int ava1_restore_begun_append(ava1_w_t *blob, const ava1_restore_begun_t *m) {
+    size_t at = ava1_w_len_begin(blob);
+    int rc = ava1_restore_begun_encode(m, blob);
+    if (rc != 0) return rc;
+    ava1_w_len_end(blob, at);
+    return blob->err;
+}
+
+int ava1_restore_begun_next(ava1_r_t *it, ava1_restore_begun_t *out) {
+    uint32_t n;
+    const uint8_t *p;
+    int rc;
+    if (it->err) return it->err;
+    if (it->pos == it->len) return 0;
+    n = ava1_r_u32(it);
+    p = ava1_r_take(it, n);
+    if (it->err) return it->err;
+    rc = ava1_restore_begun_decode(p, n, out);
+    return rc != 0 ? rc : 1;
+}
+
+int ava1_restore_begun_count(const uint8_t *p, uint32_t len, uint32_t *count) {
+    ava1_r_t it;
+    ava1_restore_begun_t tmp;
+    int rc;
+    *count = 0;
+    ava1_r_init(&it, p, len);
+    while ((rc = ava1_restore_begun_next(&it, &tmp)) == 1) (*count)++;
+    return rc;
+}
+
+int ava1_restore_ask_encode(const ava1_restore_ask_t *m, ava1_w_t *w) {
+    ava1_w_str(w, m->what, m->what_len);
+    ava1_w_str(w, m->version, m->version_len);
+    ava1_w_u16(w, 0);
+    return w->err;
+}
+
+int ava1_restore_ask_decode(const uint8_t *buf, size_t len, ava1_restore_ask_t *m) {
+    ava1_r_t r;
+    uint16_t ext_n, i;
+    memset(m, 0, sizeof(*m));
+    ava1_r_init(&r, buf, len);
+    m->what = ava1_r_str(&r, &m->what_len);
+    m->version = ava1_r_str(&r, &m->version_len);
+    ext_n = ava1_r_u16(&r);
+    for (i = 0; i < ext_n && !r.err; i++) {
+        uint32_t vlen;
+        (void)ava1_r_u16(&r);
+        vlen = ava1_r_u32(&r);
+        (void)ava1_r_take(&r, vlen);
+    }
+    return ava1_r_finish(&r);
+}
+
+int ava1_restore_ask_append(ava1_w_t *blob, const ava1_restore_ask_t *m) {
+    size_t at = ava1_w_len_begin(blob);
+    int rc = ava1_restore_ask_encode(m, blob);
+    if (rc != 0) return rc;
+    ava1_w_len_end(blob, at);
+    return blob->err;
+}
+
+int ava1_restore_ask_next(ava1_r_t *it, ava1_restore_ask_t *out) {
+    uint32_t n;
+    const uint8_t *p;
+    int rc;
+    if (it->err) return it->err;
+    if (it->pos == it->len) return 0;
+    n = ava1_r_u32(it);
+    p = ava1_r_take(it, n);
+    if (it->err) return it->err;
+    rc = ava1_restore_ask_decode(p, n, out);
+    return rc != 0 ? rc : 1;
+}
+
+int ava1_restore_ask_count(const uint8_t *p, uint32_t len, uint32_t *count) {
+    ava1_r_t it;
+    ava1_restore_ask_t tmp;
+    int rc;
+    *count = 0;
+    ava1_r_init(&it, p, len);
+    while ((rc = ava1_restore_ask_next(&it, &tmp)) == 1) (*count)++;
+    return rc;
+}
+
+int ava1_restore_state_encode(const ava1_restore_state_t *m, ava1_w_t *w) {
+    ava1_w_u8(w, m->state);
+    ava1_w_u32(w, m->done);
+    ava1_w_u32(w, m->total);
+    ava1_w_str(w, m->message, m->message_len);
+    ava1_w_u16(w, 0);
+    return w->err;
+}
+
+int ava1_restore_state_decode(const uint8_t *buf, size_t len, ava1_restore_state_t *m) {
+    ava1_r_t r;
+    uint16_t ext_n, i;
+    memset(m, 0, sizeof(*m));
+    ava1_r_init(&r, buf, len);
+    m->state = ava1_r_u8(&r);
+    m->done = ava1_r_u32(&r);
+    m->total = ava1_r_u32(&r);
+    m->message = ava1_r_str(&r, &m->message_len);
+    ext_n = ava1_r_u16(&r);
+    for (i = 0; i < ext_n && !r.err; i++) {
+        uint32_t vlen;
+        (void)ava1_r_u16(&r);
+        vlen = ava1_r_u32(&r);
+        (void)ava1_r_take(&r, vlen);
+    }
+    return ava1_r_finish(&r);
+}
+
+int ava1_restore_state_append(ava1_w_t *blob, const ava1_restore_state_t *m) {
+    size_t at = ava1_w_len_begin(blob);
+    int rc = ava1_restore_state_encode(m, blob);
+    if (rc != 0) return rc;
+    ava1_w_len_end(blob, at);
+    return blob->err;
+}
+
+int ava1_restore_state_next(ava1_r_t *it, ava1_restore_state_t *out) {
+    uint32_t n;
+    const uint8_t *p;
+    int rc;
+    if (it->err) return it->err;
+    if (it->pos == it->len) return 0;
+    n = ava1_r_u32(it);
+    p = ava1_r_take(it, n);
+    if (it->err) return it->err;
+    rc = ava1_restore_state_decode(p, n, out);
+    return rc != 0 ? rc : 1;
+}
+
+int ava1_restore_state_count(const uint8_t *p, uint32_t len, uint32_t *count) {
+    ava1_r_t it;
+    ava1_restore_state_t tmp;
+    int rc;
+    *count = 0;
+    ava1_r_init(&it, p, len);
+    while ((rc = ava1_restore_state_next(&it, &tmp)) == 1) (*count)++;
+    return rc;
+}
+
 const char *const ava1_ns2_message_names[] = {
     "SaveInfo",
     "SaveList",
@@ -435,8 +602,11 @@ const char *const ava1_ns2_message_names[] = {
     "SaveClosed",
     "CardEntry",
     "CardList",
+    "RestoreBegun",
+    "RestoreAsk",
+    "RestoreState",
 };
-const size_t ava1_ns2_message_count = 7;
+const size_t ava1_ns2_message_count = 10;
 
 int ava1_ns2_roundtrip(const char *name, const uint8_t *in, size_t in_len, uint8_t *out, size_t cap,
                    size_t *out_len) {
@@ -478,6 +648,21 @@ int ava1_ns2_roundtrip(const char *name, const uint8_t *in, size_t in_len, uint8
         ava1_card_list_t m;
         rc = ava1_card_list_decode(in, in_len, &m);
         if (rc == 0) rc = ava1_card_list_encode(&m, &w);
+    }
+    else if (strcmp(name, "RestoreBegun") == 0) {
+        ava1_restore_begun_t m;
+        rc = ava1_restore_begun_decode(in, in_len, &m);
+        if (rc == 0) rc = ava1_restore_begun_encode(&m, &w);
+    }
+    else if (strcmp(name, "RestoreAsk") == 0) {
+        ava1_restore_ask_t m;
+        rc = ava1_restore_ask_decode(in, in_len, &m);
+        if (rc == 0) rc = ava1_restore_ask_encode(&m, &w);
+    }
+    else if (strcmp(name, "RestoreState") == 0) {
+        ava1_restore_state_t m;
+        rc = ava1_restore_state_decode(in, in_len, &m);
+        if (rc == 0) rc = ava1_restore_state_encode(&m, &w);
     }
     else {
         return AVA1_E_PROTO;

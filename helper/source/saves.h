@@ -11,4 +11,7 @@ int saves_rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out, 
 /* A game cannot be relied on to start while its save is held open: nobody connected, nothing open. */
 void saves_close_all(void);
 
+/* Mounts a save for writing, as `dev`. `journal`: how much one commit may hold. 0, or -1 with why. */
+int saves_mount_rw(uint64_t id, const char *dev, uint64_t *journal, char *why, size_t cap);
+
 #endif

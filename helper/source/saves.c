@@ -182,6 +182,31 @@ static Result mount(u64 id, int i, char root[64]) {
     return 0;
 }
 
+int saves_mount_rw(uint64_t id, const char *dev, uint64_t *journal, char *why, size_t cap) {
+    FsSaveDataExtraData x;
+    FsFileSystem fs;
+    wanted_t f;
+    Result rc;
+    memset(&f, 0, sizeof f);
+    f.id = id;
+    rc = walk(find_one, &f);
+    if (R_SUCCEEDED(rc) && !f.found) {
+        snprintf(why, cap, "The console has no such save: start the game once, so that it makes one");
+        return -1;
+    }
+    if (R_SUCCEEDED(rc)) rc = fsReadSaveDataFileSystemExtraDataBySaveDataSpaceId(&x, sizeof x, FsSaveDataSpaceId_User, id);
+    if (R_SUCCEEDED(rc)) rc = fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &f.a);
+    if (R_SUCCEEDED(rc) && fsdevMountDevice(dev, fs) < 0) rc = MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
+    if (R_FAILED(rc)) {
+        if (rc == RC_IN_USE) snprintf(why, cap, "The save is in use: close the game first");
+        else snprintf(why, cap, "The console did not open the save for writing (0x%x)", rc);
+        return -1;
+    }
+    *journal = (uint64_t)x.journal_size;
+    fprintf(stderr, "[restore] save %016llx: %lld bytes, journal %lld\n", (unsigned long long)id, (long long)x.data_size, (long long)x.journal_size);
+    return 0;
+}
+
 static int open_save(u64 id, uint8_t *out, size_t cap, size_t *out_len) {
     ava1_save_opened_t o;
     ava1_w_t w;

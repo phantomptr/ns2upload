@@ -15,7 +15,9 @@
 #include "ava1_wire.h"
 #include "card.h"
 #include "nx_posix.h"
+#include "nx_threads.h"
 #include "policy.h"
+#include "restore.h"
 #include "saves.h"
 
 #define PAIRING_S 120
@@ -58,6 +60,7 @@ static int rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out,
     ava1_w_t w;
     int rc = ava1_data_rpc(method, body, len, out, cap, out_len);
     if (rc == -1) rc = card_rpc(method, out, cap, out_len);
+    if (rc == -1) rc = restore_rpc(method, body, len, out, cap, out_len);
     if (rc == -1) rc = saves_rpc(method, body, len, out, cap, out_len);
     if (rc != -1) return rc;
     if (method != AVA1_METHOD_NODE_INFO) return AVA1_ERR_UNKNOWN_METHOD;
@@ -92,6 +95,7 @@ int node_start(char *why, size_t cap) {
         snprintf(why, cap, "The SD card cannot be written: %s", strerror(rc));
         return -1;
     }
+    restore_recover();
     read_firmware();
 
     memset(&cfg, 0, sizeof cfg);
@@ -143,7 +147,9 @@ int node_stop(void) {
     ava1_data_stop();
     for (i = 0; i < 200 && (ava1_server_conns() > 0 || ava1_server_rpc_inflight() > 0); i++) svcSleepThread(100000000);
     saves_close_all();
-    svcSleepThread(200000000); /* a detached thread leaves the count just before it ends */
+    for (i = 0; i < 100 && nx_threads_running() > 0; i++) svcSleepThread(50000000);
+    nx_threads_reap();
+    if (nx_threads_running() > 0) fprintf(stderr, "[node] %d threads are still running\n", nx_threads_running());
     g_started = 0;
     return ava1_server_conns();
 }
@@ -156,6 +162,7 @@ void node_state(node_state_t *out) {
     memset(out, 0, sizeof *out);
     out->devices = n;
     if (n == 0) saves_close_all();
+    restore_devices(n > 0);
     if (n > 0) snprintf(out->device, sizeof out->device, "%s", on[0].name);
     out->pairing_open = ava1_server_pairing_open();
     pthread_mutex_lock(&g_mu);

@@ -17,16 +17,24 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::*;
-use crate::ns2_gen::CardEntry;
+use crate::ns2_gen::{CardEntry, RestoreBegun, RestoreState};
 use crate::versions::How;
 
 /// The helper's paths start with "/", and a missing one is said as the C library says it.
 struct Card(FolderHost);
+impl Console {
+    pub fn in_use(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
+        self.in_use.lock().unwrap()
+    }
+    pub fn forget(&self, id: u64) {
+        self.saves.lock().unwrap().retain(|s| s.save_id != id);
+    }
+}
 impl JobHost for Card {
     fn accept(&self, link: JobLink, mut first: Frame, peer: [u8; 32]) {
         let mut open: JobOpen = first.decode().unwrap();
         open.root = open.root.trim_start_matches('/').into();
-        if !self.0.root.join(&open.root).exists() {
+        if open.kind == gen::JOB_DOWNLOAD && !self.0.root.join(&open.root).exists() {
             let ack = JobOpenAck {
                 job_id: open.job_id,
                 status: gen::ERR_PATH,
@@ -45,7 +53,12 @@ impl JobHost for Card {
 }
 
 #[derive(Default)]
-struct Console {
+pub struct Console {
+    /// The next restore: agree to it, or not.
+    pub refuse: std::sync::atomic::AtomicBool,
+    /// Every plan that was asked for.
+    pub plans: Mutex<Vec<String>>,
+    failed: Mutex<Option<String>>,
     saves: Mutex<Vec<SaveInfo>>,
     /// Saves a running game holds.
     in_use: Mutex<HashSet<u64>>,
@@ -55,14 +68,40 @@ struct Console {
     sent: AtomicU64,
 }
 
-struct Bench {
-    dir: PathBuf,
-    console: Arc<Console>,
-    client: Client,
+pub struct Bench {
+    pub dir: PathBuf,
+    pub console: Arc<Console>,
+    pub client: Client,
 }
 impl Drop for Bench {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// What helper/source/swap.c does with a plan, without its care.
+fn exchange(sd: &Path, plan: &str, c: &Console) {
+    let mut top = sd.to_path_buf();
+    for line in plan.lines().skip(1) {
+        let (word, rest) = line.split_once(' ').unwrap();
+        let at = |p: &str| top.join(p.trim_start_matches('/'));
+        match word {
+            "save" => {
+                top = sd.join(".ns2-saves").join(rest);
+                let id = u64::from_str_radix(rest, 16).unwrap();
+                let mut saves = c.saves.lock().unwrap();
+                let s = saves.iter_mut().find(|s| s.save_id == id).unwrap();
+                s.commit = s.commit.map(|n| n + 1000);
+            }
+            "dir" => std::fs::create_dir(at(rest)).unwrap(),
+            "del" => std::fs::remove_file(at(rest)).unwrap(),
+            "rmdir" => drop(std::fs::remove_dir(at(rest))),
+            "put" => {
+                let (n, p) = rest.split_once(' ').unwrap();
+                std::fs::rename(sd.join("config/ns2upload/restore/new/files").join(n), at(p)).unwrap();
+            }
+            _ => panic!("{line}"),
+        }
     }
 }
 
@@ -83,7 +122,7 @@ async fn pipe(mut from: impl AsyncReadExt + Unpin, mut to: impl AsyncWriteExt + 
 }
 
 impl Bench {
-    async fn new(name: &str) -> Self {
+    pub async fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("ns2-backup-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sd")).unwrap();
@@ -115,6 +154,26 @@ impl Bench {
                     c.opened.lock().unwrap().push(id);
                     ok(SaveOpened { root: format!("/.ns2-saves/{id:016x}") }.to_bytes().unwrap())
                 }
+                ns2_gen::METHOD_RESTORE_BEGIN => {
+                    let _ = std::fs::remove_dir_all(sd.join("config/ns2upload"));
+                    ok(RestoreBegun { root: "/config/ns2upload/restore/new".into() }.to_bytes().unwrap())
+                }
+                ns2_gen::METHOD_RESTORE_ASK => {
+                    let plan = std::fs::read_to_string(sd.join("config/ns2upload/restore/new/plan")).unwrap();
+                    let refused = c.refuse.load(SeqCst);
+                    if !refused {
+                        exchange(&sd, &plan, &c);
+                    }
+                    std::fs::remove_dir_all(sd.join("config/ns2upload")).unwrap();
+                    c.plans.lock().unwrap().push(plan);
+                    *c.failed.lock().unwrap() = refused.then(|| "It was refused on the console".into());
+                    ok(vec![])
+                }
+                ns2_gen::METHOD_RESTORE_STATE => {
+                    let message = c.failed.lock().unwrap().clone();
+                    let state = if message.is_some() { ns2_gen::RESTORE_FAILED } else { ns2_gen::RESTORE_DONE };
+                    ok(RestoreState { state, message: message.unwrap_or_default(), ..Default::default() }.to_bytes().unwrap())
+                }
                 ns2_gen::METHOD_SAVE_CLOSE => ok(SaveClosed { too_deep: 3 }.to_bytes().unwrap()),
                 _ => RpcReply { status: gen::ERR_UNKNOWN_METHOD, body: vec![] },
             }
@@ -140,13 +199,13 @@ impl Bench {
             Client { addr, state: dir.join("state"), me: Arc::new(me), peers: Arc::new(Mutex::new(knows_host)) };
         Self { dir, console, client }
     }
-    fn put(&self, path: &str, data: &[u8]) {
+    pub fn put(&self, path: &str, data: &[u8]) {
         let p = self.dir.join("sd").join(path);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, data).unwrap();
     }
     /// A save on the console, as it is after the game's save number `commit`.
-    fn save(&self, id: u64, user: &str, commit: u64, data: &[u8]) {
+    pub fn save(&self, id: u64, user: &str, commit: u64, data: &[u8]) {
         self.put(&format!(".ns2-saves/{id:016x}/slot/a"), data);
         let mut s = self.console.saves.lock().unwrap();
         s.retain(|s| s.save_id != id);
@@ -155,13 +214,13 @@ impl Bench {
         let title = "Kart".into();
         s.push(SaveInfo { save_id: id, title_id: 0x0100_0000_0000_1000, kind: 1, user_id, user: user.into(), title, commit: Some(commit), saved_at: None });
     }
-    fn root(&self) -> PathBuf {
+    pub fn root(&self) -> PathBuf {
         self.dir.join("backups")
     }
-    async fn run(&self) -> Outcome {
+    pub async fn run(&self) -> Outcome {
         self.without(None).await
     }
-    async fn without(&self, names: Option<Vec<String>>) -> Outcome {
+    pub async fn without(&self, names: Option<Vec<String>>) -> Outcome {
         backup(&self.client, &self.root(), names).await.unwrap()
     }
     fn at(&self, version: &Option<String>, path: &str) -> PathBuf {
@@ -173,7 +232,7 @@ impl Bench {
 }
 
 /// Every file under `dir` and its contents.
-fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let (mut out, mut dirs) = (BTreeMap::new(), vec![dir.to_path_buf()]);
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
@@ -191,7 +250,7 @@ fn noise(n: usize, seed: u8) -> Vec<u8> {
     blake3::Hasher::new().update(&[seed]).finalize_xof().fill(&mut b);
     b
 }
-const KART: &str = "0100000000001000";
+pub const KART: &str = "0100000000001000";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn versions_share_what_did_not_change() {
