@@ -103,7 +103,7 @@ mod tests {
         use header::{AUTHORIZATION, COOKIE as C, HOST, ORIGIN};
         let k = Some("abc123");
         let host = (HOST, "192.168.1.5:19410");
-        assert_eq!(ask(k, &[host.clone()]), 401);
+        assert_eq!(ask(k, std::slice::from_ref(&host)), 401);
         assert_eq!(ask(k, &[(HOST, "localhost:19410")]), 401); // this computer needs it as well: behind Docker all look local
         assert_eq!(ask(k, &[host.clone(), (C, "a=b; ns2upload_key=abc123")]), 200);
         assert_eq!(ask(k, &[host.clone(), (C, "ns2upload_key=abc124")]), 401);

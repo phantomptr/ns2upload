@@ -183,7 +183,10 @@ async fn wait(c: &Client, mut session: Option<Session>) -> Res<()> {
         };
         last = Instant::now();
         match r.state {
-            ns2_gen::RESTORE_DONE => return Ok(s.close().await),
+            ns2_gen::RESTORE_DONE => {
+                s.close().await;
+                return Ok(());
+            }
             ns2_gen::RESTORE_ASKING | ns2_gen::RESTORE_WORKING => {}
             ns2_gen::RESTORE_FAILED => return Err(format!("nothing was put back: {}", r.message).into()),
             _ => return Err("the helper on the console was closed before it was done; open it and look there".into()),
