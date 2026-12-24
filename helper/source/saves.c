@@ -15,6 +15,7 @@
 
 #define RC_IN_USE 0xE02 /* the filesystem's "target locked": the game has its save open */
 #define NAME_MAX_BYTES 128
+#define IDLE_S 15
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 /* The open saves, by nx_posix.c's folder number. With all places taken the oldest goes. */
@@ -22,6 +23,7 @@ static struct {
     u64 id;      /* 0: free, or closing */
     int closing; /* still mounted, because something in it is being read */
     unsigned age;
+    u64 used_at; /* opened, or last seen being read */
 } g_open[NX_FOLDERS];
 static unsigned g_age; /* saves opened so far */
 
@@ -51,6 +53,21 @@ void saves_close_until(unsigned upto) {
     pthread_mutex_lock(&g_mu);
     for (i = 0; i < NX_FOLDERS; i++)
         if (g_open[i].age <= upto) close_one(i);
+    unmount_unused();
+    pthread_mutex_unlock(&g_mu);
+}
+void saves_close_idle(void) {
+    u64 now = armGetSystemTick();
+    int i;
+    if (pthread_mutex_trylock(&g_mu) != 0) return; /* one is being opened: the next time */
+    for (i = 0; i < NX_FOLDERS; i++) {
+        if (!g_open[i].id) continue;
+        if (nx_posix_users(i) > 0) g_open[i].used_at = now;
+        else if (armTicksToNs(now - g_open[i].used_at) > IDLE_S * 1000000000ull) {
+            fprintf(stderr, "[saves] nobody reads save %016llx any more: closed\n", (unsigned long long)g_open[i].id);
+            close_one(i);
+        }
+    }
     unmount_unused();
     pthread_mutex_unlock(&g_mu);
 }
@@ -201,6 +218,7 @@ static Result mount(u64 id, int i, char root[64]) {
     device_name(i, dev);
     if (fsdevMountDevice(dev, fs) < 0) return MAKERESULT(Module_Libnx, LibnxError_OutOfMemory); /* it closed fs */
     g_open[i].id = id;
+    g_open[i].used_at = armGetSystemTick();
     nx_posix_folder(i, root, dev);
     return 0;
 }

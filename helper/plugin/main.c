@@ -13,6 +13,7 @@
 #include "node.h"
 #include "nx_posix.h"
 #include "nx_threads.h"
+#include "saves.h"
 
 u32 __nx_applet_type = AppletType_None;
 size_t __nx_heap_size = 64u << 20;
@@ -103,6 +104,7 @@ static void serve(Handle leave) {
     for (tick = 1; R_FAILED(svcWaitSynchronizationSingle(leave, TICK_NS)); tick++) {
         node_state_t s;
         node_state(&s); /* closes what a device that went away has left open */
+        saves_close_idle();
         if (tick % TICKS(2) == 0) nx_threads_reap();
         if (tick % TICKS(10) == 0) say_memory(), log_flush();
         if (tick == TICKS(BG_PROVEN_S) && !trouble[0]) {
