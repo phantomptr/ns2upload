@@ -5,11 +5,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <switch.h>
+#include <sys/iosupport.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -36,12 +38,14 @@ int __real_lstat(const char *path, struct stat *st);
 
 /* ---- pread / pwrite ---------------------------------------------------------------------------
  * newlib has neither. A descriptor's offset is shared, so the seek, the transfer and the seek back are
- * one step under a lock picked by descriptor. */
+ * one step under a lock. Copies of a descriptor share the offset too (dup gives the same handle a second
+ * number, and AVA1 writes each piece of a file through a copy), so the lock is picked by handle. */
 #define IO_LOCKS 32
 static pthread_mutex_t g_io[IO_LOCKS] = {[0 ... IO_LOCKS - 1] = PTHREAD_MUTEX_INITIALIZER};
 
 static ssize_t at(int fd, void *rbuf, const void *wbuf, size_t n, off_t off) {
-    pthread_mutex_t *m = &g_io[(unsigned)fd % IO_LOCKS];
+    uintptr_t h = (uintptr_t)__get_handle(fd);
+    pthread_mutex_t *m = &g_io[((h >> 4) ^ (h >> 9)) % IO_LOCKS];
     ssize_t k = -1;
     off_t was;
     int err = 0;

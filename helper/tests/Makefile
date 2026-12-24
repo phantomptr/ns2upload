@@ -10,10 +10,10 @@ test: build/test_policy build/test_nx_posix build/test_swap build/test_threads
 build/test_policy: test_policy.c ../source/policy.c ../source/policy.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
-build/test_nx_posix: test_nx_posix.c ../source/nx_posix.c ../source/policy.c ../source/nx_posix.h ../source/policy.h fake/switch.h
+build/test_nx_posix: test_nx_posix.c ../source/nx_posix.c ../source/policy.c ../source/nx_posix.h ../source/policy.h fake/switch.h fake/sys/iosupport.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -Dpread=nx_pread -Dpwrite=nx_pwrite \
-		-D__card_stat=card_stat -Wl,--wrap=unlink,--wrap=stat,--wrap=lstat,--wrap=opendir,--wrap=readdir,--wrap=closedir $(filter %.c,$^) -o $@
+		-D__card_stat=card_stat -Wl,--wrap=unlink,--wrap=stat,--wrap=lstat,--wrap=opendir,--wrap=readdir,--wrap=closedir,--wrap=lseek $(filter %.c,$^) -o $@ -lpthread
 build/test_swap: test_swap.c ../source/swap.c ../source/swap.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -Wl,--wrap=unlink,--wrap=rename,--wrap=mkdir,--wrap=rmdir,--wrap=open,--wrap=write \

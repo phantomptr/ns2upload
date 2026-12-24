@@ -5,10 +5,12 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/iosupport.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -91,6 +93,39 @@ int __wrap_unlink(const char *p) {
     return remove(p);
 }
 
+/* A copy of a descriptor shares its handle, and the position in it. Here one file has one handle. */
+__handle *__get_handle(int fd) {
+    static __handle handles[4096];
+    struct stat st;
+    return fstat(fd, &st) == 0 ? &handles[st.st_ino % 4096] : NULL;
+}
+/* Every seek hands over to the other threads, so that a transfer without the right lock lands elsewhere. */
+static int g_slow_seek;
+off_t __real_lseek(int fd, off_t off, int how);
+off_t __wrap_lseek(int fd, off_t off, int how) {
+    off_t at = __real_lseek(fd, off, how);
+    if (g_slow_seek) usleep(50);
+    return at;
+}
+#define PIECE 16
+#define PIECES 200
+#define WRITERS 4
+static int g_shared, g_mixed_up;
+/* As AVA1's workers do: each piece through a copy of its own. */
+static void *pieces(void *arg) {
+    int i;
+    for (i = (int)(size_t)arg; i < PIECES; i += WRITERS) {
+        char b[PIECE], back[PIECE];
+        int fd = dup(g_shared);
+        memset(b, 'a' + i % 26, sizeof b);
+        if (pwrite(fd, b, PIECE, i * PIECE) != PIECE || pread(fd, back, PIECE, i * PIECE) != PIECE ||
+            memcmp(b, back, PIECE) != 0)
+            __atomic_store_n(&g_mixed_up, 1, __ATOMIC_RELAXED);
+        close(fd);
+    }
+    return NULL;
+}
+
 static void put(const char *p, const char *text) {
     FILE *f = fopen(p, "w");
     assert(f && fputs(text, f) >= 0 && fclose(f) == 0);
@@ -143,6 +178,22 @@ int main(void) {
     __wrap_close(fd);
     assert(__wrap_stat("d/none", &st) < 0 && errno == ENOENT);
     assert(__wrap_open("d/none", O_RDONLY, 0) < 0 && errno == ENOENT);
+
+    /* Several threads, each with a copy of the descriptor: every piece in its own place. */
+    {
+        pthread_t t[WRITERS];
+        int i, k;
+        char c;
+        g_shared = __wrap_open("d/many", O_RDWR | O_CREAT, 0600);
+        g_slow_seek = 1;
+        for (i = 0; i < WRITERS; i++) assert(pthread_create(&t[i], NULL, pieces, (void *)(size_t)i) == 0);
+        for (i = 0; i < WRITERS; i++) assert(pthread_join(t[i], NULL) == 0);
+        g_slow_seek = 0;
+        assert(!g_mixed_up);
+        for (i = 0; i < PIECES; i++)
+            for (k = 0; k < PIECE; k++) assert(pread(g_shared, &c, 1, i * PIECE + k) == 1 && c == 'a' + i % 26);
+        assert(__wrap_close(g_shared) == 0 && remove("d/many") == 0);
+    }
 
     /* A folder can be "opened" and synced; a file's fsync stays a file's. */
     fd = __wrap_open("d", O_RDONLY, 0);
