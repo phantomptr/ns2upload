@@ -197,7 +197,7 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
     let (root, version, inside) = locate(path)?;
     let (choice, what) = match inside.split_once('/') {
         Some(("setup", p)) => (Choice::Card(format!("/{p}")), format!("/{p}")),
-        None if inside == "setup" => (Choice::Card(String::new()), "the whole setup".into()),
+        None if inside == "setup" => (Choice::Card(String::new()), "The whole setup".into()),
         Some(("saves", _)) => {
             let item = version.items.iter().find(|i| i.folder == inside);
             let item = item.ok_or("a save is put back as a whole: name its folder, saves/<user>/<title id>")?;

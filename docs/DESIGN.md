@@ -71,17 +71,18 @@ Where the SD card differs from POSIX. Each of these broke or would have broken A
 
 ## Shape
 
-The same three parts as PS5Upload and PS4Upload, so that one person can work on all three.
-
 ```text
- app (computer, phone)   ─┐
- AI agents (MCP)          ├─ HTTP ─ engine (Rust) ─ AVA1, TCP 9140 ─ helper (C, .nro) ─ SD card
- ns2 (command line) ──────┴──────────── AVA1 ───────────┘                             └ saves, captures, games
+ page (computer, phone)  ─┐
+ AI agents (MCP)          ├─ HTTP, 19410 ─ engine ─┐
+                                                   ├─ ns2-core ─ AVA1, TCP 9140 ─ helper (C, .nro) ─ SD card
+ ns2 (command line) ───────────────────────────────┘                                              └ saves
 ```
 
 - **Helper** (`helper/`, built with ounce-devkit): AVA1's node plus a few calls of its own. State in `/config/ns2upload`.
 - **AVA1** (`third_party/ava1`, pinned to a tag): encryption, pairing with a code on the TV, resume, verification. Unmodified. What the console lacks is supplied at link time by `helper/source/nx_posix.c`, tested on the PC against a model of the card's rules with the power cut at every step.
-- **Engine** (`engine/`): starts as the `ns2` command. PS4Upload's `ps4upload-ava1` crate (sessions, uploads, archives unpacked on the way) is the next thing to port; the app follows.
+- **ns2-core** (`engine/crates/ns2-core`): transfers, backups, putting them back. `ns2` (ns2-cli) and `ns2upload` (ns2-engine) are two faces of it.
+- **Engine** (`ns2upload`): one program that serves its page, backs up each time the helper is opened on the console, and answers MCP at `/mcp`. PS4Upload's app was not ported: it is large and about a PS4, and one page serves computer, phone and Docker alike.
+- **One connection for each computer**: the helper ends the older one when a computer connects again. So whoever works with the console holds a lock file in the state folder and the others wait (`Client::hold`); the engine's idle connection makes room.
 - **The computer connects to the console**, never the other way: a network may not let the console reach the computer.
 
 ### A program first, a plugin later
@@ -140,7 +141,8 @@ One plain folder per version, `2026-12-23 17.05.11/`, with `saves/<user>/<title 
 2. No writes to `/Nintendo`, `/kaihen` (except putting a version back, above) or the helper's own folder; no reads of the helper's own folder, except its log. AVA1 asks only about a job's **root**, so any root that *contains* one of these is refused too (`policy.c`; tried on the console). The one exception is reading `/config`: the helper's own folder in it is hidden from the listing (`nx_posix.c`).
 3. Nothing writes to the internal storage but putting a save back, after a button on the console.
 4. A replaced file is either the old one or the new one after a power cut, never neither. **Not yet tried by pulling the power.**
-5. The helper ends all its threads and connections before it closes: ones left behind crash the next homebrew.
+5. The engine answers only this computer, and only its own page: other names (DNS rebinding) and other pages (`Origin`) are refused. With `--lan` everybody needs the key, this computer too. A restore still needs the button on the console (`guard.rs`).
+6. The helper ends all its threads and connections before it closes: ones left behind crash the next homebrew.
 
 ## Phases
 
@@ -151,8 +153,8 @@ Each ends in something usable, tried on the console.
 | 0 | Helper with AVA1; `ns2 info`, `send`, `get` | **Works** ([results](TESTING.md#helper-on-the-switch-2--2026-12-23)) |
 | 1 | **Time machine**: back up all saves and the homebrew setup, keep versions, show what changed. `ns2 backup`, `ns2 history` | **Works** ([results](TESTING.md#backup-of-the-switch-2--2026-12-23)) |
 | 2 | **Put it back**: files of the setup and saves, with Hozon's safeguards | **Works** ([results](TESTING.md#putting-a-version-back--2026-12-23)) |
-| 3 | Engine with HTTP and MCP, then the app (from PS4Upload's), then phone and Docker | next |
-| 4 | The plugin (loader, core and guard): backups with no one opening anything | |
+| 3 | Engine with a page for computer and phone, automatic backups while it runs, MCP, Docker | **Works** ([results](TESTING.md#the-engine-and-its-page--2026-12-23)) |
+| 4 | The plugin (loader, core and guard): backups with no one opening anything | next |
 | Any time | For our own homebrew: send, start, read the log | |
 
 The backup comes before the app because it is the reason to install it, and the command line proves it sooner.
