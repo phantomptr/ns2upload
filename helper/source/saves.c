@@ -1,5 +1,6 @@
 #include "saves.h"
 
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +23,7 @@ static struct {
     int closing; /* still mounted, because something in it is being read */
     unsigned age;
 } g_open[NX_FOLDERS];
-static unsigned g_age;
+static unsigned g_age; /* saves opened so far */
 
 static void device_name(int i, char out[16]) { snprintf(out, 16, "ns2sv%d", i); }
 
@@ -44,13 +45,16 @@ static void close_one(int i) {
     unmount_unused();
 }
 
-void saves_close_all(void) {
+unsigned saves_opened(void) { return __atomic_load_n(&g_age, __ATOMIC_SEQ_CST); } /* no lock: a mount may hold it for long */
+void saves_close_until(unsigned upto) {
     int i;
     pthread_mutex_lock(&g_mu);
-    for (i = 0; i < NX_FOLDERS; i++) close_one(i);
+    for (i = 0; i < NX_FOLDERS; i++)
+        if (g_open[i].age <= upto) close_one(i);
     unmount_unused();
     pthread_mutex_unlock(&g_mu);
 }
+void saves_close_all(void) { saves_close_until(UINT_MAX); }
 int saves_all_closed(void) {
     int i, n = 0;
     pthread_mutex_lock(&g_mu);
@@ -249,7 +253,7 @@ static int open_save(u64 id, uint8_t *out, size_t cap, size_t *out_len) {
         ava1_rpc_msg(out, cap, out_len, "The console is still reading other saves: try again");
         return AVA1_ERR_BUSY;
     }
-    if (R_SUCCEEDED(rc = mount(id, at, root))) g_open[at].age = ++g_age;
+    if (R_SUCCEEDED(rc = mount(id, at, root))) g_open[at].age = __atomic_add_fetch(&g_age, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_unlock(&g_mu);
     if (R_FAILED(rc)) {
         if (rc == RC_IN_USE) ava1_rpc_msg(out, cap, out_len, "The save is in use: close the game first");

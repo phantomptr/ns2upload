@@ -143,3 +143,21 @@ async fn goes_on_after_the_network_went_away() {
     assert!(sent < 145, "sent {sent} MiB for 100: it started over"); // up to a window (32 MiB) goes twice
     assert!(!b.at(&one.made, ".jobs").exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_console_still_ending_the_last_run_is_waited_for() {
+    let b = Bench::new("busy").await;
+    b.save(7, "Anna", 1, b"level 1");
+    b.put("config/x/y", b"z");
+    b.console.busy.store(3, SeqCst);
+    let one = b.run().await;
+    assert!(one.problems.is_empty(), "{:?}", one.problems);
+    assert_eq!(std::fs::read(b.at(&one.made, &format!("saves/Anna/{KART}/slot/a"))).unwrap(), b"level 1");
+
+    // One that stays busy is not waited for without end, and there is always a reason.
+    b.save(7, "Anna", 2, b"level 2");
+    std::fs::remove_dir_all(b.dir.join("sd/config")).unwrap();
+    b.console.busy.store(u64::MAX, SeqCst);
+    let two = b.run().await;
+    assert_eq!(two.problems, ["Kart (Anna) is the copy from before: the console is busy"]);
+}

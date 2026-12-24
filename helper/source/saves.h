@@ -10,6 +10,9 @@
 int saves_rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out, size_t cap, size_t *out_len);
 /* A game cannot be relied on to start while its save is held open: nobody connected, nothing open. */
 void saves_close_all(void);
+/* The same for those opened until now: `upto` is what saves_opened() said. */
+unsigned saves_opened(void);
+void saves_close_until(unsigned upto);
 /* 0: something is still being read in one; asked again later, it may have ended. */
 int saves_all_closed(void);
 

@@ -180,10 +180,11 @@ void node_open_pairing(void) { ava1_server_open_pairing(PAIRING_S); }
 
 void node_state(node_state_t *out) {
     ava1_online_t on[4];
+    unsigned opened = saves_opened(); /* first: a device that comes after the look below may open one at once */
     int n = ava1_server_online(on, 4);
     memset(out, 0, sizeof *out);
     out->devices = n;
-    if (n == 0) saves_close_all();
+    if (n == 0) saves_close_until(opened);
     restore_devices(n > 0);
     if (n > 0) snprintf(out->device, sizeof out->device, "%s", on[0].name);
     out->pairing_open = ava1_server_pairing_open();

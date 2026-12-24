@@ -162,6 +162,15 @@ impl std::fmt::Display for CallError {
 }
 impl std::error::Error for CallError {}
 
+/// The console's reason for a no. AVA1 gives none in a few cases, like a job of the same id that it is still ending.
+pub(crate) fn reason(status: u16, message: String) -> String {
+    match status {
+        _ if !message.is_empty() => message,
+        ava1::gen::ERR_BUSY => "the console is busy".into(),
+        _ => format!("the console gave no reason (error {status})"),
+    }
+}
+
 /// One of the helper's own calls (schema/ns2.toml).
 pub async fn call(s: &Session, method: u16, body: &[u8]) -> Result<Vec<u8>, CallError> {
     let r = s.rpc(method, body).await.map_err(|e| CallError::Away(e.to_string()))?;
@@ -170,7 +179,7 @@ pub async fn call(s: &Session, method: u16, body: &[u8]) -> Result<Vec<u8>, Call
         ava1::gen::ERR_UNKNOWN_METHOD => {
             Err(CallError::Refused(r.status, "the helper on the console is too old for this: install the current one".into()))
         }
-        st => Err(CallError::Refused(st, String::from_utf8_lossy(&r.body).into_owned())),
+        st => Err(CallError::Refused(st, reason(st, String::from_utf8_lossy(&r.body).into_owned()))),
     }
 }
 

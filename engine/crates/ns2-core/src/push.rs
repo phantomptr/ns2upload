@@ -8,7 +8,7 @@ use ava1::manifest::Manifest;
 use ava1::send::{send_job, Progress, SendError, SendOptions, SendReport};
 use ava1::source::LocalSource;
 
-use crate::client::{show, Client, AWAY};
+use crate::client::{reason, show, Client, AWAY};
 use crate::Res;
 
 pub struct Pushed {
@@ -41,7 +41,7 @@ pub(crate) async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manife
                     Ok(done) => break Err(format!("the console ended it ({}): {}", done.status, done.message.unwrap_or_default())),
                     Err(SendError::Disconnected(why)) => why,
                     Err(e @ SendError::OpenTimeout(_)) => e.to_string(),
-                    Err(SendError::Refused { status: gen::ERR_BUSY, message }) => message,
+                    Err(SendError::Refused { status: status @ gen::ERR_BUSY, message }) => reason(status, message),
                     Err(e) => break Err(e.to_string()),
                 }
             }

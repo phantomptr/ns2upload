@@ -22,7 +22,7 @@ use crate::client::Client;
 use crate::ns2_gen::{self, CardEntry, CardList, RestoreBegun, RestoreState, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
 
 /// The helper's paths start with "/", and a missing one is said as the C library says it.
-struct Card(FolderHost);
+struct Card(FolderHost, Arc<Console>);
 impl Console {
     pub fn in_use(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
         self.in_use.lock().unwrap()
@@ -35,14 +35,15 @@ impl JobHost for Card {
     fn accept(&self, link: JobLink, mut first: Frame, peer: [u8; 32]) {
         let mut open: JobOpen = first.decode().unwrap();
         open.root = open.root.trim_start_matches('/').into();
-        if open.kind == gen::JOB_DOWNLOAD && !self.0.root.join(&open.root).exists() {
+        let busy = self.1.busy.try_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok();
+        if busy || open.kind == gen::JOB_DOWNLOAD && !self.0.root.join(&open.root).exists() {
             let ack = JobOpenAck {
                 job_id: open.job_id,
-                status: gen::ERR_PATH,
+                status: if busy { gen::ERR_BUSY } else { gen::ERR_PATH },
                 credit: 0,
                 staged: 0,
                 workers: 0,
-                message: Some(format!("/{}: No such file or directory", open.root)),
+                message: (!busy).then(|| format!("/{}: No such file or directory", open.root)),
             };
             tokio::spawn(async move { link.control.send(&ack).await });
             return;
@@ -67,6 +68,8 @@ pub struct Console {
     /// Bytes the console may still send before the network goes away once; and all it sent.
     pub cut_after: AtomicU64,
     pub sent: AtomicU64,
+    /// Transfers it will refuse as busy, without a reason, as while it still ends one of the same id.
+    pub busy: AtomicU64,
 }
 
 pub struct Bench {
@@ -182,7 +185,7 @@ impl Bench {
                 _ => RpcReply { status: gen::ERR_UNKNOWN_METHOD, body: vec![] },
             }
         });
-        let host = Card(FolderHost { root: dir.join("sd"), jobs_dir: dir.join("host-jobs") });
+        let host = Card(FolderHost { root: dir.join("sd"), jobs_dir: dir.join("host-jobs") }, console.clone());
         let limits = ava1::server::Limits { conns_per_ip: 1000, ..Default::default() };
         let ctx = ServerCtx::new(host_id, "Switch 2", knows_me, rpc).with_jobs(Arc::new(host)).with_limits(limits);
         let real = TcpListener::bind("127.0.0.1:0").await.unwrap();
