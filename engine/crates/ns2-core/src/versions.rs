@@ -209,3 +209,24 @@ pub fn changes(old: Option<&Version>, new: &Version) -> Vec<Change> {
     }
     out
 }
+
+/// What changed, one line for each item: ("Zelda (Anna)", "2 new, 5 changed").
+pub fn by_item(all: &[Change]) -> Vec<(String, String)> {
+    let mut items: Vec<&Change> = vec![];
+    for c in all {
+        if !items.iter().any(|i| i.id == c.id) {
+            items.push(c);
+        }
+    }
+    let line = |i: &Change| match (&i.path, i.how) {
+        (None, How::New) => "new".to_string(),
+        (None, _) => "no longer on the console".into(),
+        _ => {
+            let of = |how| all.iter().filter(|c| c.id == i.id && c.how == how).count();
+            let parts = [(How::New, "new"), (How::Changed, "changed"), (How::Gone, "gone")];
+            let parts: Vec<_> = parts.iter().filter(|(how, _)| of(*how) > 0).map(|(how, word)| format!("{} {word}", of(*how))).collect();
+            parts.join(", ")
+        }
+    };
+    items.iter().map(|i| (i.item.clone(), line(i))).collect()
+}

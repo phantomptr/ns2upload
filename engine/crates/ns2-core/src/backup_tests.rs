@@ -126,6 +126,7 @@ impl Bench {
         let dir = std::env::temp_dir().join(format!("ns2-backup-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sd")).unwrap();
+        std::fs::create_dir_all(dir.join("state")).unwrap();
         let console = Arc::new(Console { cut_after: u64::MAX.into(), ..Default::default() });
         let (host_id, me) = (Identity::generate().unwrap(), Identity::generate().unwrap());
         let (mut knows_me, mut knows_host) = (PeerStore::in_memory(), PeerStore::in_memory());
@@ -196,7 +197,7 @@ impl Bench {
             }
         });
         let client =
-            Client { addr, state: dir.join("state"), me: Arc::new(me), peers: Arc::new(Mutex::new(knows_host)) };
+            Client { addr, state: dir.join("state"), me: Arc::new(me), peers: Arc::new(Mutex::new(knows_host)), say: Arc::new(|_| {}) };
         Self { dir, console, client }
     }
     pub fn put(&self, path: &str, data: &[u8]) {

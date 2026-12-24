@@ -18,11 +18,11 @@ pub struct Pushed {
     pub seconds: f64,
 }
 
-pub async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manifest>, dest: &str, id: [u8; 16], single: bool) -> Res<Pushed> {
+pub(crate) async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manifest>, dest: &str, id: [u8; 16], single: bool) -> Res<Pushed> {
     let progress = Arc::new(Progress::default());
     let persist = c.state.join("send").join(ava1::hex::encode(&id));
     let started = Instant::now();
-    let shown = show(&progress, Arc::default());
+    let shown = show(c, &progress, Arc::default());
     let (mut session, mut best, mut moved) = (None, 0, Instant::now());
     let result = loop {
         let why = match session.take() {
@@ -61,7 +61,7 @@ pub async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manifest>, de
         if moved.elapsed() > AWAY {
             break Err(format!("the console did not come back: {why}. Run the same command to go on"));
         }
-        eprintln!("  waiting for the console: {why}");
+        c.line(format!("Waiting for the console: {why}"));
         tokio::time::sleep(Duration::from_secs(1)).await;
     };
     shown.abort();

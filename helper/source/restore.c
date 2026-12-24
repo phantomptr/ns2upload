@@ -84,10 +84,11 @@ static void finish(int state, const char *why) {
 static void *work(void *arg) {
     char why[300] = "";
     swap_t s;
-    int rc;
+    int rc, i;
     (void)arg;
     appletBeginBlockingHomeButton(0); /* a game must not start on half of its save */
     saves_close_all();
+    for (i = 0; i < 100 && !saves_all_closed(); i++) svcSleepThread(50000000);
     rc = begin(&g_plan, &s, why, sizeof why);
     if (rc == 0) {
         rc = swap_apply(&s, &g_plan, why, sizeof why);

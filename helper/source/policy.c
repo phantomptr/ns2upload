@@ -34,7 +34,7 @@ int policy_is_save(const char *path) {
 /* A folder that contains the helper's own may be read: its walk leaves that one out (nx_posix.c). */
 int policy_may_read(const char *path) {
     if (!plain(path)) return 0;
-    return strcasecmp(path, NS2_LOG_FILE) == 0 || strcasecmp(path, "/config") == 0 || !touches(path, NS2_STATE_DIR);
+    return strcasecmp(path, NS2_LOG_FILE) == 0 || strcasecmp(path, NS2_STATE_DIR "/crash.txt") == 0 || strcasecmp(path, "/config") == 0 || !touches(path, NS2_STATE_DIR);
 }
 
 /* /Nintendo is the console's own: encrypted, and indexed by the system. /kaihen starts the homebrew

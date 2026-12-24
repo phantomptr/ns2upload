@@ -172,7 +172,17 @@ int main(void) {
         assert(__wrap_lstat(deep, &st) == 0 && !S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode) && nx_posix_too_deep(1) == 1);
     }
     assert(__wrap_stat(SAVE "8", &st) < 0 && errno == ENOENT); /* another save's path */
-    nx_posix_folder(1, NULL, NULL);
+    /* In use for as long as a file or a listing is open, also after it was given up. */
+    {
+        DIR *d = opendir(SAVE);
+        assert(nx_posix_users(1) == 1);
+        fd = __wrap_open(SAVE "/slot/a", O_RDONLY, 0);
+        assert(fd >= 0 && nx_posix_users(1) == 2);
+        nx_posix_folder(1, NULL, NULL);
+        assert(opendir(SAVE) == NULL && __wrap_open(SAVE "/slot/a", O_RDONLY, 0) < 0 && nx_posix_users(1) == 2);
+        assert(readdir(d) && closedir(d) == 0 && nx_posix_users(1) == 1);
+        assert(pread(fd, b, 4, 0) == 4 && __wrap_close(fd) == 0 && nx_posix_users(1) == 0);
+    }
     assert(__wrap_open(SAVE "/slot/a", O_RDONLY, 0) < 0 && errno == ENOENT && opendir(SAVE) == NULL);
     remove("sv:/slot/a"); remove("sv:/slot"); remove("sv:");
     /* A folder that cannot be read to its end shows an entry that is not there; its end is no error. */

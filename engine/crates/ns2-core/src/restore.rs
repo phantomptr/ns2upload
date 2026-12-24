@@ -14,8 +14,8 @@ use ava1::session::Session;
 use ava1::source::LocalSource;
 use ava1::wire::Message;
 
-use crate::backup::{backup, hash, plan, remove};
-use crate::client::{call, read, CallError, Client, AWAY};
+use crate::backup::{hash, make, plan, remove};
+use crate::client::{call, read, CallError, Client, Say, AWAY};
 use crate::ns2_gen::{self, RestoreAsk, RestoreBegun, RestoreState, SaveList};
 use crate::push::push;
 use crate::versions::{link, place, Entry, Item, Version};
@@ -206,8 +206,9 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
         _ => return Err("name what to put back: setup, something in setup, or one save's folder".into()),
     };
 
-    eprintln!("Backing up what is on the console now...");
-    let o = backup(c, &root, None).await?;
+    let _console = c.hold().await?;
+    c.line("Backing up what is on the console now");
+    let o = make(c, &root, None).await?;
     let before = o.made.or(o.last).ok_or("there is no backup")?;
     let now = Version::load(&root.join(&before))?.ok_or("the backup is not there")?;
     if now.console != version.console {
@@ -261,11 +262,11 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
     let s = c.paired().await?;
     let ask = RestoreAsk { what: what.clone(), version: version.name.clone() }.to_bytes()?;
     call(&s, ns2_gen::METHOD_RESTORE_ASK, &ask).await?;
-    eprintln!("Now look at the console: X puts it back, B does not. ({} files to write, {} to delete)", done.written, done.deleted);
+    (c.say)(Say::Button { what: what.clone(), version: version.name.clone(), written: done.written, deleted: done.deleted });
     wait(c, Some(s)).await?;
 
-    eprintln!("Reading it back...");
-    let o = backup(c, &root, None).await?;
+    c.line("Reading it back");
+    let o = make(c, &root, None).await?;
     let after = o.made.or(o.last).ok_or("there is no backup")?;
     let after = Version::load(&root.join(after))?.ok_or("the backup is not there")?;
     let is = both(&choice, &after, &root)?;

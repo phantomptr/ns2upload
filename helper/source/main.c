@@ -13,6 +13,7 @@
 /* Every thread waiting in a socket call holds one session; past this many the next call waits for one
  * (measured: helper/probe). An upload with N lanes needs up to 2N + 3 (AVA1). */
 #define BSD_SESSIONS 16
+#define STUCK_S 20
 
 static int sockets_start(void) {
     SocketInitConfig c = *socketGetDefaultInitConfig();
@@ -68,7 +69,6 @@ int main(void) {
     PadState pad;
     char trouble[200] = "";
     unsigned tick = 0;
-    int left;
     consoleInit(NULL);
     log_start();
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -96,8 +96,16 @@ int main(void) {
     while (restore_busy()) svcSleepThread(50000000); /* the system asked us to close */
     printf("\x1b[2J\x1b[1;1HClosing...\n");
     consoleUpdate(NULL);
-    left = node_stop();
-    fprintf(stderr, "[node] closed, %d connections left\n", left);
+    for (tick = 0; !node_stop(); tick++) {
+        svcSleepThread(50000000);
+        if (tick < 20 * STUCK_S) continue;
+        /* Going back to hbmenu now would crash it. Ending the whole program goes to the HOME menu instead. */
+        fprintf(stderr, "[node] closing is stuck at: %s\n", node_stop_step());
+        nx_threads_where();
+        log_flush();
+        svcExitProcess();
+    }
+    fprintf(stderr, "[node] closed\n");
     log_flush();
     socketExit();
     consoleExit(NULL);

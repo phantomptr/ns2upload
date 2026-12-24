@@ -25,6 +25,7 @@ int __real_fsync(int fd);
 int __real_rename(const char *from, const char *to);
 DIR *__real_opendir(const char *path);
 struct dirent *__real_readdir(DIR *d);
+int __real_closedir(DIR *d);
 #ifndef __real_stat_nx /* the PC test puts its model of the card here */
 int __real_stat(const char *path, struct stat *st);
 int __real_lstat(const char *path, struct stat *st);
@@ -91,6 +92,7 @@ static struct {
     char *path; /* NULL: not a file we opened */
     int flags;
     int is_dir;
+    int folder; /* 1 + the mounted folder it is in, which must stay until it is closed; 0: the card */
 } g_fd[MAX_FD];
 static pthread_mutex_t g_fd_mu = PTHREAD_MUTEX_INITIALIZER;
 
@@ -136,6 +138,7 @@ static struct {
     char folder[64]; /* empty: free */
     char device[16];
     unsigned too_deep;
+    unsigned users; /* open files and folders in it, and calls going on */
 } g_folders[NX_FOLDERS];
 static pthread_mutex_t g_folders_mu = PTHREAD_MUTEX_INITIALIZER;
 
@@ -143,7 +146,20 @@ void nx_posix_folder(int i, const char *folder, const char *device) {
     pthread_mutex_lock(&g_folders_mu);
     snprintf(g_folders[i].folder, sizeof g_folders[i].folder, "%s", folder ? folder : "");
     snprintf(g_folders[i].device, sizeof g_folders[i].device, "%s", device ? device : "");
-    g_folders[i].too_deep = 0;
+    if (folder) g_folders[i].too_deep = 0;
+    pthread_mutex_unlock(&g_folders_mu);
+}
+unsigned nx_posix_users(int i) {
+    unsigned n;
+    pthread_mutex_lock(&g_folders_mu);
+    n = g_folders[i].users;
+    pthread_mutex_unlock(&g_folders_mu);
+    return n;
+}
+static void leave(int folder) {
+    if (folder < 0) return;
+    pthread_mutex_lock(&g_folders_mu);
+    g_folders[folder].users--;
     pthread_mutex_unlock(&g_folders_mu);
 }
 unsigned nx_posix_too_deep(int i) {
@@ -169,18 +185,21 @@ static int too_deep(const char *path, const char *real) {
 }
 
 /* The path the console knows: `path` itself, or `buf` for one in a mounted folder. NULL with ENOENT: in
- * NS2_SAVES_DIR, and nothing is mounted there. */
-static const char *real_path(const char *path, char buf[PATH_CAP]) {
+ * NS2_SAVES_DIR, and nothing is mounted there. The folder stays mounted until leave(*folder). */
+static const char *enter(const char *path, char buf[PATH_CAP], int *folder) {
     int i, n = -1;
+    *folder = -1;
     if (!policy_is_save(path)) return path;
     pthread_mutex_lock(&g_folders_mu);
     for (i = 0; i < NX_FOLDERS && n < 0; i++) {
         size_t f = strlen(g_folders[i].folder);
         if (f && strncmp(path, g_folders[i].folder, f) == 0 && (path[f] == 0 || path[f] == '/'))
-            n = snprintf(buf, PATH_CAP, "%s:%s", g_folders[i].device, path[f] ? path + f : "/");
+            n = snprintf(buf, PATH_CAP, "%s:%s", g_folders[i].device, path[f] ? path + f : "/"), *folder = i;
     }
+    if (n >= PATH_CAP) *folder = -1;
+    if (*folder >= 0) g_folders[*folder].users++;
     pthread_mutex_unlock(&g_folders_mu);
-    if (n > 0 && n < PATH_CAP) return buf;
+    if (*folder >= 0) return buf;
     errno = ENOENT;
     return NULL;
 }
@@ -195,13 +214,42 @@ static int tell(const char *what, const char *path) {
 
 static __thread DIR *g_broken; /* the folder this thread was last told about */
 
+/* Open listings of mounted folders. */
+static struct {
+    DIR *d;
+    int folder;
+} g_dir[32];
+
 DIR *__wrap_opendir(const char *path) {
     char buf[PATH_CAP];
-    const char *p = real_path(path, buf);
+    int folder, i, kept = 0;
+    const char *p = enter(path, buf, &folder);
     DIR *d = p ? __real_opendir(p) : NULL;
     if (d == g_broken) g_broken = NULL; /* another folder at the same address */
     if (!d && errno != ENOENT) tell("open the folder", path);
+    if (d && folder >= 0) {
+        pthread_mutex_lock(&g_folders_mu);
+        for (i = 0; i < 32 && !kept; i++)
+            if (!g_dir[i].d) g_dir[i].d = d, g_dir[i].folder = folder, kept = 1;
+        pthread_mutex_unlock(&g_folders_mu);
+        if (!kept) {
+            __real_closedir(d);
+            d = NULL;
+            errno = EMFILE;
+        }
+    }
+    if (!kept) leave(folder);
     return d;
+}
+int __wrap_closedir(DIR *d) {
+    int folder = -1, i, rc;
+    pthread_mutex_lock(&g_folders_mu);
+    for (i = 0; i < 32; i++)
+        if (g_dir[i].d == d) folder = g_dir[i].folder, g_dir[i].d = NULL;
+    pthread_mutex_unlock(&g_folders_mu);
+    rc = __real_closedir(d);
+    leave(folder);
+    return rc;
 }
 
 /* AVA1 takes an error in the middle of a folder for its end, and would send half of it as the whole. So the
@@ -230,36 +278,42 @@ static int stat_open(const char *path, struct stat *st) {
 }
 int __wrap_stat(const char *path, struct stat *st) {
     char buf[PATH_CAP];
-    const char *p = real_path(path, buf);
+    int folder, rc;
+    const char *p = enter(path, buf, &folder);
     if (!p) return -1;
-    return __real_stat_nx(p, st) == 0 ? 0 : stat_open(path, st);
+    rc = __real_stat_nx(p, st) == 0 ? 0 : stat_open(path, st);
+    leave(folder);
+    return rc;
 }
 /* AVA1 looks at each entry of a folder it sends with lstat, and leaves out what is neither a file nor a
  * folder. The helper's own folder says it is such a thing, so that /config can be sent without the key; so
  * does what nobody can open. */
 int __wrap_lstat(const char *path, struct stat *st) {
     char buf[PATH_CAP];
-    const char *p = real_path(path, buf);
+    int folder, rc = 0;
+    const char *p = enter(path, buf, &folder);
     if (!p) return -1;
     if (policy_is_state_dir(path) || too_deep(path, p)) {
         memset(st, 0, sizeof *st);
         st->st_mode = S_IFIFO;
-        return 0;
+    } else if (__real_lstat_nx(p, st) != 0 && stat_open(path, st) != 0) {
+        /* On the card AVA1 often only asks whether something is there; in a save it looks at what was listed. */
+        rc = errno == ENOENT && p == path ? -1 : tell("look at", path);
     }
-    if (__real_lstat_nx(p, st) == 0 || stat_open(path, st) == 0) return 0;
-    /* On the card AVA1 often only asks whether something is there; in a save it looks at what was listed. */
-    return errno == ENOENT && p == path ? -1 : tell("look at", path);
+    leave(folder);
+    return rc;
 }
 
 int __wrap_open(const char *path, int flags, int mode) {
     char buf[PATH_CAP];
     const char *p;
-    int fd, err;
+    int fd, err, folder;
     struct stat st;
     /* AVA1 opens /dev/null again and again to learn how many files the system allows: count real ones. */
     if (strcmp(path, "/dev/null") == 0 && g_stand_in[0]) return __real_open(g_stand_in, O_RDONLY);
-    if (!(p = real_path(path, buf))) return -1;
+    if (!(p = enter(path, buf, &folder))) return -1;
     if (p != path && ((flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC)))) {
+        leave(folder);
         errno = EROFS;
         return -1;
     }
@@ -267,8 +321,11 @@ int __wrap_open(const char *path, int flags, int mode) {
     err = errno;
     if (fd >= 0) {
         note_fd(fd, strdup(path), flags, 0);
+        if (fd < MAX_FD) g_fd[fd].folder = folder + 1; /* left when it is closed */
+        else leave(folder);
         return fd;
     }
+    leave(folder);
     if (fsdevGetLastResult() == RC_LOCKED && err == EIO) {
         /* Open elsewhere (one writer or many readers here): not a broken card, so say what it is. */
         /* Not worth a line for AVA1's look at a live job's journal: it skips the job, as it should. */
@@ -289,8 +346,12 @@ int __wrap_open(const char *path, int flags, int mode) {
 }
 
 int __wrap_close(int fd) {
+    int folder = fd >= 0 && fd < MAX_FD ? g_fd[fd].folder - 1 : -1, rc;
+    if (folder >= 0) g_fd[fd].folder = 0;
     note_fd(fd, NULL, 0, 0); /* before the close: the number may be reused at once */
-    return __real_close(fd);
+    rc = __real_close(fd);
+    leave(folder);
+    return rc;
 }
 
 int __wrap_fsync(int fd) {

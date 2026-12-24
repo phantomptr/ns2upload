@@ -103,7 +103,7 @@ impl Sink for Skipping {
     fn position(&self, d: &BTreeSet<u32>, p: &std::collections::BTreeMap<u32, RangeSet>) -> io::Result<()> { self.0.position(d, p) }
 }
 
-pub fn remove(p: &Path) -> io::Result<()> {
+pub(crate) fn remove(p: &Path) -> io::Result<()> {
     let r = match std::fs::symlink_metadata(p) {
         Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
         Ok(_) => std::fs::remove_file(p),
@@ -136,7 +136,7 @@ fn resumed(job: &Path, part: &Path, single: bool, m: &Manifest) -> Need {
         held: 0,
     }
 }
-pub fn hash(p: &Path) -> io::Result<String> {
+pub(crate) fn hash(p: &Path) -> io::Result<String> {
     let mut h = blake3::Hasher::new();
     h.update_reader(std::fs::File::open(p)?)?;
     Ok(h.finalize().to_hex().to_string())
@@ -389,7 +389,7 @@ fn folder_name(s: &str) -> String {
 }
 
 /// Where each save goes: `saves/<user>/<title id>`, the title id's folder as Hozon and emulators have it.
-pub fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
+pub(crate) fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
     let user = |s: &SaveInfo| match folder_name(&s.user) {
         _ if s.kind == ns2_gen::SAVE_CONSOLE => "Console".to_string(),
         n if n.is_empty() => "User".into(),
@@ -429,6 +429,11 @@ pub fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
 
 /// `without`: what to leave out at the top of the card, from now on; none: as last time.
 pub async fn backup(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
+    let _console = c.hold().await?;
+    make(c, root, without).await
+}
+
+pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
     std::fs::create_dir_all(root)?;
     let lock = std::fs::File::create(root.join(".lock"))?;
     lock.try_lock().map_err(|_| format!("another backup into {} is running", root.display()))?;
@@ -454,7 +459,7 @@ pub async fn backup(c: &Client, root: &Path, without: Option<Vec<String>>) -> Re
     }
     let mut run =
         Run { client: c, work, root, last, now, settled: HashSet::new(), problems: vec![], progress: Arc::default(), skipped: Arc::default() };
-    let shown = show(&run.progress, run.skipped.clone());
+    let shown = show(c, &run.progress, run.skipped.clone());
     let r = run.until_done(s).await;
     shown.abort();
     r?;
@@ -526,7 +531,7 @@ impl Run<'_> {
             if moved.elapsed() > AWAY {
                 return Err(format!("the console did not come back: {why}. Run the same command to go on").into());
             }
-            eprintln!("  waiting for the console: {why}");
+            self.client.line(format!("Waiting for the console: {why}"));
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
@@ -543,4 +548,4 @@ pub fn history(root: &Path) -> Res<Vec<Version>> {
 
 #[cfg(test)]
 #[path = "backup_tests.rs"]
-pub mod tests;
+pub(crate) mod tests;

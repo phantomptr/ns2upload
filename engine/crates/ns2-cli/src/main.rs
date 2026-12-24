@@ -1,27 +1,11 @@
 //! `ns2`: talks to NS2Upload's helper on a Switch 2.
-mod backup;
-mod client;
-mod names;
-#[rustfmt::skip]
-#[allow(dead_code)]
-mod ns2_gen;
-mod push;
-mod restore;
-mod versions;
-
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
-use ava1::gen;
-use ava1::manifest::{self, Manifest};
-use ava1::recv::{download_job, download_open, LocalSink, RecvOptions};
-use ava1::send::{Progress, SendError};
-use ava1::source::LocalSource;
-
-use client::{mib, show, Client};
-use push::push;
-use versions::{changes, Change, How, Version};
+use ns2_core::client::{Client, Pairing, Say};
+use ns2_core::versions::{by_item, changes, How, Version};
+use ns2_core::{backup, restore, transfer, Res};
 
 const USAGE: &str = "usage: ns2 [--state <folder>] <console address> <command>
 
@@ -47,137 +31,50 @@ ns2 history <folder> [<version>]
 
 Paths on the SD card start with /, like /switch.";
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
-
-/// The same source and destination always make the same job, so sending again goes on where it stopped.
-fn job_id(peer: &[u8; 32], src: &Path, dest: &str) -> [u8; 16] {
-    let mut h = blake3::Hasher::new();
-    for part in [&peer[..], src.as_os_str().as_encoded_bytes(), dest.as_bytes()] {
-        h.update(&(part.len() as u64).to_le_bytes()).update(part);
-    }
-    h.finalize().as_bytes()[..16].try_into().unwrap()
+fn mib(b: u64) -> f64 {
+    b as f64 / 1048576.0
 }
 
-async fn send(c: &Client, src: &str, folder: &str) -> Res<()> {
-    let src = std::fs::canonicalize(src)?;
-    let name = src.file_name().and_then(|n| n.to_str()).ok_or("the name to send is not valid text")?;
-    let dest = format!("{}/{name}", folder.trim_end_matches('/'));
-    if !dest.starts_with('/') {
-        return Err("the folder on the SD card starts with /, like /switch".into());
-    }
-    let single = src.is_file();
-    // A single file is read from its folder, under its own name.
-    let source = LocalSource::new(if single { src.parent().ok_or("the file has no folder")?.into() } else { src.clone() });
-    let files: Arc<Manifest> =
-        Arc::new(if single { manifest::single(&source, name)? } else { manifest::walk(&source, &|_: &str| false)? });
-    if let Some(why) = std::iter::once(dest.trim_start_matches('/'))
-        .chain(files.entries.iter().map(|e| e.path.as_str()))
-        .find_map(names::refused)
-    {
-        return Err(why.into());
-    }
-    if let Some((a, b)) = names::clash(files.entries.iter().map(|e| e.path.as_str())) {
-        return Err(format!("{a:?} and {b:?} would be one file on the SD card, which ignores upper and lower case").into());
-    }
-    let id = job_id(&c.paired().await?.peer_key(), &src, &dest);
-    let p = push(c, Arc::new(source), files, &dest, id, single).await?;
-    println!(
-        "{dest}: {} files, {:.1} MiB in all. This run sent {:.1} MiB in {:.1} s ({:.1} MiB/s), {:.1} MiB of it twice",
-        p.done.files,
-        mib(p.done.bytes),
-        mib(p.sent),
-        p.seconds,
-        mib(p.sent) / p.seconds,
-        mib(p.done.resent),
-    );
-    Ok(())
-}
-
-async fn get(c: &Client, path: &str, folder: &str) -> Res<()> {
-    let name = path.trim_end_matches('/').rsplit('/').next().filter(|n| !n.is_empty()).ok_or("name a file or folder")?;
-    let to = Path::new(folder).join(name);
-    if to.exists() {
-        return Err(format!("{} is there already", to.display()).into());
-    }
-    std::fs::create_dir_all(folder)?;
-    let s = c.paired().await?;
-    let progress = Arc::new(Progress::default());
-    let started = Instant::now();
-    let shown = show(&progress, Arc::default());
-    let jobs_dir = c.state.join("receive");
-    std::fs::create_dir_all(&jobs_dir)?;
-    // The console says whether it is a file: a file asked for as a folder is refused, so ask again.
-    let mut last = None;
-    for (single, flags) in [(true, gen::JF_SINGLE_FILE), (false, 0)] {
-        let r = download_job(
-            &mut s.job(ava1::keys::random_bytes()?),
-            path,
-            flags,
-            Arc::new(LocalSink::new(to.clone(), single)),
-            RecvOptions {
-                credit: 32 << 20,
-                flags,
-                jobs_dir: jobs_dir.clone(),
-                ordered: false,
-                progress: progress.clone(),
-                cancel: Arc::default(),
-                progress_deadline: None,
-            },
-        )
-        .await;
-        match r {
-            Err(e @ SendError::Refused { .. }) if single => last = Some(e),
-            r => {
-                last = r.as_ref().err().map(|e| SendError::Protocol(e.to_string()));
-                if let Ok(d) = r {
-                    let t = started.elapsed().as_secs_f64();
-                    println!("{}: {} files, {:.1} MiB in {t:.1} s ({:.1} MiB/s)", to.display(), d.files, mib(d.bytes), mib(d.bytes) / t);
-                }
-                break;
-            }
+fn tell(s: Say) {
+    match s {
+        Say::Line(l) => eprintln!("{l}..."),
+        Say::Moved(m) => eprintln!(
+            "  {:.0} of {:.0} MiB, {} of {} files, {:.1} MiB/s",
+            mib(m.bytes),
+            mib(m.total),
+            m.files,
+            m.files_total,
+            m.per_second / 1048576.0
+        ),
+        Say::Button { written, deleted, .. } => {
+            eprintln!("Now look at the console: X puts it back, B does not. ({written} files to write, {deleted} to delete)")
         }
     }
-    shown.abort();
-    s.close().await;
-    last.map_or(Ok(()), |e| Err(e.into()))
 }
 
-async fn list(c: &Client, path: &str) -> Res<()> {
-    let s = c.paired().await?;
-    let mut job = s.job(ava1::keys::random_bytes()?);
-    let m = download_open(&mut job, path, 0, 0).await?;
-    let _ = job.control.send(&gen::JobCancel { job_id: job.job_id, reason: gen::ERR_CANCELLED }).await;
-    s.close().await;
-    for e in m.entries.iter().filter(|e| e.kind == gen::ENTRY_FILE) {
-        println!("{:>12}  {}", e.size, e.path);
+/// The console, after asking for the code on the TV when it does not know this computer.
+async fn open(console: &str, state: PathBuf) -> Res<Client> {
+    let c = Client::new(console, state, Arc::new(tell))?;
+    let _console = c.hold().await?;
+    match c.pair().await? {
+        Pairing::Known(s) => s.close().await,
+        Pairing::Code(wanted) => {
+            eprint!("The Switch 2 shows a code. Type it here: ");
+            std::io::stderr().flush()?;
+            let line = tokio::task::spawn_blocking(|| {
+                let mut l = String::new();
+                std::io::stdin().read_line(&mut l).map(|_| l)
+            });
+            wanted.enter(&line.await??).await?;
+            eprintln!("Paired.");
+        }
     }
-    println!("{} files, {:.1} MiB", m.files(), mib(m.bytes()));
-    Ok(())
+    Ok(c)
 }
 
-/// "2 new, 5 changed" for each thing that changed.
-fn print_changes(all: &[Change]) {
-    let mut items: Vec<&Change> = vec![];
-    for c in all {
-        if !items.iter().any(|i| i.id == c.id) {
-            items.push(c);
-        }
-    }
-    for i in items {
-        let of = |how| all.iter().filter(|c| c.id == i.id && c.how == how).count();
-        let mut parts = vec![];
-        match (&i.path, i.how) {
-            (None, How::New) => parts.push("new".to_string()),
-            (None, _) => parts.push("no longer on the console".into()),
-            _ => {
-                for (how, word) in [(How::New, "new"), (How::Changed, "changed"), (How::Gone, "gone")] {
-                    if of(how) > 0 {
-                        parts.push(format!("{} {word}", of(how)));
-                    }
-                }
-            }
-        }
-        println!("  {}: {}", i.item, parts.join(", "));
+fn print_changes(all: &[ns2_core::versions::Change]) {
+    for (item, what) in by_item(all) {
+        println!("  {item}: {what}");
     }
 }
 
@@ -260,20 +157,44 @@ async fn run() -> Res<()> {
     };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        [console, "info"] => {
-            let s = Client::new(console, state)?.paired().await?;
-            let i = s.node_info().await?;
-            println!("{} ({}), system {}, helper {}", i.name, i.platform, i.firmware.unwrap_or_default(), i.version);
-            s.close().await;
-            Ok(())
-        }
         ["history", folder] => history(folder, None),
         ["history", folder, version] => history(folder, Some(version)),
-        [console, "list", path] => list(&Client::new(console, state)?, path).await,
-        [console, "backup", folder, ref without @ ..] => make_backup(&Client::new(console, state)?, folder, without).await,
-        [console, "restore", path] => put_back(&Client::new(console, state)?, path).await,
-        [console, "send", src, folder] => send(&Client::new(console, state)?, src, folder).await,
-        [console, "get", path, folder] => get(&Client::new(console, state)?, path, folder).await,
+        [console, "info"] => {
+            let c = open(console, state).await?;
+            let _console = c.hold().await?;
+            let i = c.info(&c.paired().await?).await?;
+            println!("{} ({}), system {}, helper {}", i.name, i.platform, i.firmware, i.helper);
+            Ok(())
+        }
+        [console, "list", path] => {
+            let files = transfer::list(&open(console, state).await?, path).await?;
+            for (path, size) in &files {
+                println!("{size:>12}  {path}");
+            }
+            println!("{} files, {:.1} MiB", files.len(), mib(files.iter().map(|f| f.1).sum()));
+            Ok(())
+        }
+        [console, "send", src, folder] => {
+            let r = transfer::send(&open(console, state).await?, Path::new(src), folder).await?;
+            println!(
+                "{}: {} files, {:.1} MiB in all. This run sent {:.1} MiB in {:.1} s ({:.1} MiB/s), {:.1} MiB of it twice",
+                r.dest,
+                r.files,
+                mib(r.bytes),
+                mib(r.sent),
+                r.seconds,
+                mib(r.sent) / r.seconds,
+                mib(r.twice)
+            );
+            Ok(())
+        }
+        [console, "get", path, folder] => {
+            let r = transfer::get(&open(console, state).await?, path, Path::new(folder)).await?;
+            println!("{}: {} files, {:.1} MiB in {:.1} s ({:.1} MiB/s)", r.dest, r.files, mib(r.bytes), r.seconds, mib(r.bytes) / r.seconds);
+            Ok(())
+        }
+        [console, "restore", path] => put_back(&open(console, state).await?, path).await,
+        [console, "backup", folder, ref without @ ..] => make_backup(&open(console, state).await?, folder, without).await,
         _ => Err(USAGE.into()),
     }
 }

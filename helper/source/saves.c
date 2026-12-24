@@ -16,29 +16,48 @@
 #define NAME_MAX_BYTES 128
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-/* The open saves, by nx_posix.c's folder number. A fifth one closes the oldest. */
+/* The open saves, by nx_posix.c's folder number. With all places taken the oldest goes. */
 static struct {
-    u64 id; /* 0: free */
+    u64 id;      /* 0: free, or closing */
+    int closing; /* still mounted, because something in it is being read */
     unsigned age;
 } g_open[NX_FOLDERS];
 static unsigned g_age;
 
 static void device_name(int i, char out[16]) { snprintf(out, 16, "ns2sv%d", i); }
 
-static void close_one(int i) {
+static void unmount_unused(void) {
     char dev[16];
+    int i;
+    for (i = 0; i < NX_FOLDERS; i++)
+        if (g_open[i].closing && nx_posix_users(i) == 0) {
+            device_name(i, dev);
+            fsdevUnmountDevice(dev);
+            g_open[i].closing = 0;
+        }
+}
+static void close_one(int i) {
     if (!g_open[i].id) return;
-    device_name(i, dev);
     nx_posix_folder(i, NULL, NULL);
-    fsdevUnmountDevice(dev);
     g_open[i].id = 0;
+    g_open[i].closing = 1;
+    unmount_unused();
 }
 
 void saves_close_all(void) {
     int i;
     pthread_mutex_lock(&g_mu);
     for (i = 0; i < NX_FOLDERS; i++) close_one(i);
+    unmount_unused();
     pthread_mutex_unlock(&g_mu);
+}
+int saves_all_closed(void) {
+    int i, n = 0;
+    pthread_mutex_lock(&g_mu);
+    unmount_unused();
+    for (i = 0; i < NX_FOLDERS; i++) n += g_open[i].id != 0 || g_open[i].closing;
+    pthread_mutex_unlock(&g_mu);
+    return n == 0;
 }
 
 /* Every save of a user or of the console, one after the other; `each` returns 0 to stop. */
@@ -211,17 +230,25 @@ static int open_save(u64 id, uint8_t *out, size_t cap, size_t *out_len) {
     ava1_save_opened_t o;
     ava1_w_t w;
     char root[64];
-    int i, at = 0;
+    int i, at = -1, old = 0;
     Result rc = 0;
     snprintf(root, sizeof root, NS2_SAVES_DIR "/%016llx", (unsigned long long)id);
     pthread_mutex_lock(&g_mu);
+    unmount_unused();
     for (i = 0; i < NX_FOLDERS; i++) {
-        if (id && g_open[i].id == id) break;
-        if (g_open[at].id && (!g_open[i].id || g_open[i].age < g_open[at].age)) at = i;
+        if (id && g_open[i].id == id) close_one(i); /* a mount shows the save as it was then: make a new one */
+        if (!g_open[i].id && !g_open[i].closing) at = i;
+        if (g_open[i].id && (!g_open[old].id || g_open[i].age < g_open[old].age)) old = i;
     }
-    /* Opened again even when it is open: a read-only mount may show the save as it was then. */
-    if (i < NX_FOLDERS) at = i;
-    close_one(at);
+    if (at < 0) {
+        close_one(old);
+        if (!g_open[old].closing) at = old;
+    }
+    if (at < 0) {
+        pthread_mutex_unlock(&g_mu);
+        ava1_rpc_msg(out, cap, out_len, "The console is still reading other saves: try again");
+        return AVA1_ERR_BUSY;
+    }
     if (R_SUCCEEDED(rc = mount(id, at, root))) g_open[at].age = ++g_age;
     pthread_mutex_unlock(&g_mu);
     if (R_FAILED(rc)) {

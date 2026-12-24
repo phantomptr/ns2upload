@@ -12,6 +12,7 @@
 #include "ava1_gen.h"
 #include "ava1_server.h"
 #include "ava1_store.h"
+#include "ava1_thread.h"
 #include "ava1_wire.h"
 #include "card.h"
 #include "nx_posix.h"
@@ -140,18 +141,39 @@ int node_start(char *why, size_t cap) {
     return 0;
 }
 
-int node_stop(void) {
+static const char *volatile g_step = "";
+const char *node_stop_step(void) { return g_step; }
+
+static void *stop_main(void *arg) {
     int i;
-    if (!g_started) return 0;
+    (void)arg;
+    g_step = "no new connections";
     ava1_server_stop();
+    g_step = "transfers";
     ava1_data_stop();
-    for (i = 0; i < 200 && (ava1_server_conns() > 0 || ava1_server_rpc_inflight() > 0); i++) svcSleepThread(100000000);
+    g_step = "connections";
+    while (ava1_server_conns() > 0 || ava1_server_rpc_inflight() > 0) svcSleepThread(50000000);
+    g_step = "saves";
     saves_close_all();
+    while (!saves_all_closed()) svcSleepThread(50000000);
+    g_step = "threads";
     for (i = 0; i < 100 && nx_threads_running() > 0; i++) svcSleepThread(50000000);
     nx_threads_reap();
-    if (nx_threads_running() > 0) fprintf(stderr, "[node] %d threads are still running\n", nx_threads_running());
+    g_step = NULL;
+    return NULL;
+}
+int node_stop(void) {
+    static pthread_t t;
+    static int asked;
+    if (!g_started) return 1;
+    if (!asked) {
+        asked = 1;
+        if (ava1_thread_start(stop_main, NULL, &t) != 0) return 1;
+    }
+    if (g_step) return 0;
+    pthread_join(t, NULL);
     g_started = 0;
-    return ava1_server_conns();
+    return 1;
 }
 
 void node_open_pairing(void) { ava1_server_open_pairing(PAIRING_S); }

@@ -20,9 +20,9 @@ typedef struct {
 
 /* 0, or -1 with why. */
 int node_start(char *why, size_t cap);
-/* Ends every connection and waits for their threads: a thread left behind crashes the next homebrew.
- * 0, or how many connections were still open after 20 s. */
+/* Ends every connection and thread: one left behind crashes the next homebrew. Call it until it is 1. */
 int node_stop(void);
+const char *node_stop_step(void); /* what it is waiting for */
 void node_state(node_state_t *out);
 void node_open_pairing(void);
 

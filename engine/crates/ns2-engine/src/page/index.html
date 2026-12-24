@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>NS2Upload</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+
+<header>
+  <h1>NS2Upload</h1>
+  <button type="button" id="open-settings" class="quiet">Settings</button>
+</header>
+
+<main>
+  <section id="time" aria-label="Backups">
+    <div id="now" class="stop now">
+      <h2 id="console">Looking for the console</h2>
+      <p id="console-more"></p>
+      <form id="pair" hidden>
+        <button type="button" id="ask-code">Show a code on the TV</button>
+        <label id="code-row" hidden>Code on the TV
+          <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" size="7">
+          <button>Pair</button>
+        </label>
+      </form>
+      <div id="job" role="status" hidden>
+        <p id="job-line"></p>
+        <progress id="job-bar" max="1"></progress>
+        <p id="job-more"></p>
+        <button type="button" id="stop" class="quiet">Stop</button>
+      </div>
+      <p id="done" role="status" hidden></p>
+      <div id="acts">
+        <button type="button" id="backup">Back up now</button>
+        <button type="button" id="open-send" class="quiet">Send files</button>
+      </div>
+    </div>
+    <ol id="versions"></ol>
+    <p id="no-versions" class="stop" hidden>No backups yet. The first one copies everything and takes some minutes; later ones only what changed.</p>
+  </section>
+
+  <article id="version" aria-live="polite">
+    <p class="hint">Choose a moment on the left to see the console as it was then, and to put something back.</p>
+  </article>
+</main>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog">
+    <h2 id="settings-title">Settings</h2>
+    <label>Address of the Switch 2
+      <input id="set-console" placeholder="192.168.1.20" autocomplete="off" spellcheck="false">
+      <small>Open NS2Upload on the console: it shows its address on the TV.</small>
+    </label>
+    <label>Folder for the backups
+      <input id="set-folder" autocomplete="off" spellcheck="false">
+      <small>On the computer NS2Upload runs on. Your saves and the console's keys are in it: keep it private.</small>
+    </label>
+    <label class="check"><input type="checkbox" id="set-auto"> Back up each time NS2Upload is opened on the console</label>
+    <div id="phone" hidden>
+      <h3>On your phone</h3>
+      <img src="/phone.svg" alt="Code with the link to this page" width="180" height="180" loading="lazy">
+      <p>Scan this in your home network. Whoever has the link can use NS2Upload.</p>
+    </div>
+    <p class="error" role="alert"></p>
+    <div class="row"><button value="save">Save</button><button value="cancel" class="quiet" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="send" aria-labelledby="send-title">
+  <form method="dialog">
+    <h2 id="send-title">Send files to the console</h2>
+    <label>Files <input type="file" id="send-files" multiple></label>
+    <label>Folder on the SD card <input id="send-to" value="/switch" autocomplete="off" spellcheck="false">
+      <small>Programs (.nro) go in /switch. A file of the same name is replaced.</small></label>
+    <p class="error" role="alert"></p>
+    <div class="row"><button value="send">Send</button><button value="cancel" class="quiet" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <p>First, what is on the console now is backed up. Then the console asks you: press X there and it is put back, all of it or nothing.</p>
+    <p id="ask-more"></p>
+    <p class="error" role="alert"></p>
+    <div class="row"><button value="yes" class="before">Put back</button><button value="cancel" class="quiet">Cancel</button></div>
+  </form>
+</dialog>
+</html>

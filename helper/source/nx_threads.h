@@ -10,4 +10,9 @@ void nx_threads_reap(void);
 /* Detached threads that are still running. */
 int nx_threads_running(void);
 
+/* Where every thread stands, to stderr: for a program that is stuck. nx_where.c. */
+void nx_threads_where(void);
+/* fn(id, start function, how many wait for its end) for each thread that was started and not joined. */
+void nx_threads_each(void (*fn)(void *id, void *start, int joining));
+
 #endif
