@@ -169,3 +169,14 @@ The console-testbed's Switch now starts the plugin with the console, can bring i
 - Sleep with nothing to do, and in the middle of an upload, a download and a backup, with a clock that goes on and one that stands still: it answers after every wake, the same command works, and no save stays open. No change was needed.
 - 24 of 24 tests pass, the five about start and sleep three more times.
 - Switch 2: switched on, program closed, the plugin answered; after a minute it had taken away kaiHEN's mark, so it would start with the console. `tools/cut_off.py` 14 rounds went well, the program took over, and Background was switched off again. **The console was not restarted and not put to sleep.**
+
+## The programs for other systems — 2026-12-24
+
+`release.yml` runs the PC tests on Linux (x64 and arm64), Windows and macOS, builds each program, starts it and asks it for its page.
+
+- **Found and fixed:** on Windows every backup ended with "Access is denied". The record of a version was flushed through a handle opened for reading, which only Windows refuses. Now the tests of backups, putting back and making room pass there as well.
+- **Found and fixed:** starting `ns2upload` a second time removed the files the first one was just sending from the browser. Now it opens the page of the first one.
+- The guide's steps on the pretend Switch, in a browser: address, code, first backup, a file sent, the version before it put back.
+- The console's program built from public downloads, and from the source archive alone: identical to the last byte to the one tried on the Switch 2.
+
+Not tried: the Windows and macOS programs with a real console, or by a person.
