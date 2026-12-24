@@ -60,6 +60,8 @@ pub struct Console {
     pub refuse: std::sync::atomic::AtomicBool,
     /// Every plan that was asked for.
     pub plans: Mutex<Vec<String>>,
+    /// The helper as a plugin, with this game open.
+    pub background: Mutex<Option<u64>>,
     failed: Mutex<Option<String>>,
     pub saves: Mutex<Vec<SaveInfo>>,
     /// Saves a running game holds.
@@ -181,6 +183,10 @@ impl Bench {
                     let state = if message.is_some() { ns2_gen::RESTORE_FAILED } else { ns2_gen::RESTORE_DONE };
                     ok(RestoreState { state, message: message.unwrap_or_default(), ..Default::default() }.to_bytes().unwrap())
                 }
+                ns2_gen::METHOD_HELPER_MODE => match *c.background.lock().unwrap() {
+                    Some(game) => ok(ns2_gen::HelperMode { background: 1, game }.to_bytes().unwrap()),
+                    None => RpcReply { status: gen::ERR_UNKNOWN_METHOD, body: vec![] }, // as an older helper
+                },
                 ns2_gen::METHOD_SAVE_CLOSE => ok(SaveClosed { too_deep: 3 }.to_bytes().unwrap()),
                 _ => RpcReply { status: gen::ERR_UNKNOWN_METHOD, body: vec![] },
             }

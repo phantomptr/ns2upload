@@ -74,6 +74,9 @@ pub struct Version {
     /// Folders and files at the top of the card that the person asked to leave out; the next backup asks nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
+    /// Nobody asked for it: `thin` may remove it when it is old.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unasked: bool,
     /// Its folder's name; not in the record, because people may rename it.
     #[serde(skip)]
     pub name: String,
@@ -81,7 +84,7 @@ pub struct Version {
 
 impl Version {
     pub fn new(console: String, console_name: String, firmware: String) -> Self {
-        Self { format: FORMAT, console, console_name, firmware, made: 0, items: vec![], without: vec![], name: String::new() }
+        Self { format: FORMAT, console, console_name, firmware, made: 0, items: vec![], without: vec![], unasked: false, name: String::new() }
     }
     pub fn item(&self, id: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
@@ -113,7 +116,7 @@ pub fn all(root: &Path) -> io::Result<Vec<Version>> {
     let mut found = vec![];
     for e in std::fs::read_dir(root)? {
         let e = e?;
-        if e.file_type()?.is_dir() && e.file_name() != UNFINISHED {
+        if e.file_type()?.is_dir() && !e.file_name().as_encoded_bytes().starts_with(b".") {
             found.extend(Version::load(&e.path())?);
         }
     }
@@ -121,6 +124,38 @@ pub fn all(root: &Path) -> io::Result<Vec<Version>> {
     Ok(found)
 }
 
+const DAY: i64 = 24 * 60 * 60;
+/// Which automatic versions have been replaced by later ones: all of the last week stay, then the last one of each
+/// day, after two months the last one of each month. One that somebody asked for always stays, and so does the newest.
+fn surplus(all: &[Version], now: i64) -> Vec<&Version> {
+    let mut seen = std::collections::HashSet::new();
+    let mut first_of_its_time = |v: &Version| {
+        let t = chrono::DateTime::from_timestamp(v.made, 0).unwrap_or_default().with_timezone(&chrono::Local);
+        seen.insert(t.format(if now - v.made > 60 * DAY { "%Y-%m" } else { "%Y-%m-%d" }).to_string())
+    };
+    let newest_first = all.iter().rev().filter(|v| v.unasked);
+    newest_first.filter(|v| !first_of_its_time(v) && now - v.made > 7 * DAY && Some(&v.name) != all.last().map(|l| &l.name)).collect()
+}
+/// Removes them. Files that other versions have as well stay there: each version has its own name for them.
+pub fn thin(root: &Path, now: i64) -> io::Result<usize> {
+    let going = root.join(".removing"); // so that half a version never looks like one
+    let gone = |p: &Path| if p.exists() { std::fs::remove_dir_all(p) } else { Ok(()) };
+    gone(&going)?;
+    let all = all(root)?;
+    let old = surplus(&all, now);
+    for v in &old {
+        std::fs::rename(root.join(&v.name), &going)?;
+        gone(&going)?;
+    }
+    Ok(old.len())
+}
+
+/// kaiHEN's diary and what it notes about its last start or game. They change all the time: with them, no two
+/// backups would be the same.
+const NOTES: [&str; 4] = ["/kaihen/hen-log.txt", "/kaihen/layeredfs/status.txt", "/kaihen/nro-cleanup.txt", "/kaihen/plugin-status.txt"];
+pub fn is_note(path: &str) -> bool {
+    NOTES.iter().any(|n| n.eq_ignore_ascii_case(path))
+}
 /// Installers and images of games, for this console and for emulators.
 const GAMES: [&str; 13] =
     ["nsp", "nsz", "xci", "xcz", "nca", "ncz", "iso", "chd", "cso", "rvz", "wbfs", "3ds", "cia"];
@@ -229,4 +264,40 @@ pub fn by_item(all: &[Change]) -> Vec<(String, String)> {
         }
     };
     items.iter().map(|i| (i.item.clone(), line(i))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_automatic_versions_make_room() {
+        let noon = |days: i64| 1_760_000_000 / DAY * DAY + DAY / 2 - days * DAY;
+        let v = |days: i64, hour: i64, unasked| {
+            let mut v = Version::new("c".into(), String::new(), String::new());
+            (v.made, v.unasked, v.name) = (noon(days) + hour * 3600, unasked, format!("{days} days, {hour}"));
+            v
+        };
+        let mut all = vec![v(400, 0, true), v(30, 0, true), v(30, 1, true), v(30, 2, false), v(29, 0, true), v(3, 0, true), v(3, 1, true)];
+        let gone = |all: &[Version]| surplus(all, noon(0)).iter().map(|v| v.name.clone()).collect::<Vec<_>>();
+        assert_eq!(gone(&all), ["30 days, 0"]);
+        // One of each month in the long run, and the newest whatever its age.
+        all.splice(1..1, (100..190).rev().map(|d| v(d, 0, true)));
+        assert!((85..=87).contains(&(gone(&all).len() - 1)), "{:?}", gone(&all));
+        assert!(gone(&[v(400, 0, true)]).is_empty());
+
+        let root = std::env::temp_dir().join(format!("ns2-thin-{}", std::process::id()));
+        for v in [&all[0], &v(30, 0, true), &v(30, 1, true)] {
+            std::fs::create_dir_all(root.join(&v.name).join("setup")).unwrap();
+            v.save(&root.join(&v.name)).unwrap();
+        }
+        let file = |n: &str| root.join(n).join("setup/a");
+        std::fs::write(file("30 days, 0"), "shared").unwrap();
+        protect(&file("30 days, 0")).unwrap();
+        link(&file("30 days, 0"), &file("30 days, 1")).unwrap();
+        assert_eq!(thin(&root, noon(0)).unwrap(), 1);
+        assert_eq!(super::all(&root).unwrap().len(), 2);
+        assert!(!root.join("30 days, 0").exists() && std::fs::read(file("30 days, 1")).unwrap() == b"shared");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -239,9 +239,10 @@ impl Run<'_> {
             let same = !item.id.starts_with("save:") && f.hash.is_some() && f.size == e.size && f.mtime == e.mtime && e.mtime != 0;
             (same && intact(&place(dir, &f.path), f)).then_some(f)
         };
+        let is_note = |p: &str| versions::is_note(&format!("{src}/{p}"));
         let (mut have, mut left) = (BTreeSet::new(), BTreeSet::new());
         for (i, e) in m.entries.iter().enumerate().filter(|(_, e)| e.kind == gen::ENTRY_FILE) {
-            if left_out(&e.path, e.size) {
+            if left_out(&e.path, e.size) || is_note(&e.path) {
                 left.insert(i as u32);
             } else if had(e).is_some() {
                 have.insert(i as u32);
@@ -277,6 +278,9 @@ impl Run<'_> {
             for (i, e) in m.entries.iter().enumerate() {
                 let path = name(&e.path);
                 if left.contains(&(i as u32)) {
+                    if is_note(&path) {
+                        continue;
+                    }
                     got.left_out.push(Entry { path, size: e.size, mtime: e.mtime, hash: None });
                     continue;
                 }
@@ -320,7 +324,12 @@ impl Run<'_> {
                 continue;
             }
             let prev = self.earlier(&item.id)?;
-            let got = self.fetch(s, &src, e.folder == 0, &self.work.join(&item.folder), &prev).await;
+            let mut got = self.fetch(s, &src, e.folder == 0, &self.work.join(&item.folder), &prev).await;
+            if let Err(Stop::Refused(why)) = &mut got {
+                if why.starts_with("cannot read /") {
+                    why.push_str(" (a program that is open on the console may be using a file in it)");
+                }
+            }
             self.take(item, got, &prev)?;
         }
         Ok(())
@@ -443,10 +452,15 @@ pub(crate) fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
 /// `without`: what to leave out at the top of the card, from now on; none: as last time.
 pub async fn backup(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
     let _console = c.hold().await?;
-    make(c, root, without).await
+    make(c, root, without, false).await
+}
+/// The same without anybody having asked: old versions of this kind make room (`versions::thin`).
+pub async fn backup_unasked(c: &Client, root: &Path) -> Res<Outcome> {
+    let _console = c.hold().await?;
+    make(c, root, None, true).await
 }
 
-pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
+pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, unasked: bool) -> Res<Outcome> {
     std::fs::create_dir_all(root)?;
     let lock = std::fs::File::create(root.join(".lock"))?;
     lock.try_lock().map_err(|_| format!("another backup into {} is running", root.display()))?;
@@ -460,6 +474,7 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>) 
         return Err(format!("{} holds the backups of another console: choose another folder", root.display()).into());
     }
     let mut now = Version::new(console.clone(), info.name, info.firmware.unwrap_or_default());
+    now.unasked = unasked;
     now.without = without.or_else(|| last.map(|v| v.without.clone())).unwrap_or_default();
     std::fs::create_dir_all(&work)?;
     match Version::load(&work)? {
@@ -509,6 +524,9 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>) 
     std::fs::rename(&work, root.join(&name))?;
     #[cfg(unix)]
     std::fs::File::open(root)?.sync_all()?;
+    if unasked {
+        versions::thin(root, now.made)?;
+    }
     Ok(Outcome { made: Some(name), last: last.map(|v| v.name.clone()), changes, left_out, too_deep, problems })
 }
 

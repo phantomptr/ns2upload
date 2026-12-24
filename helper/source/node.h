@@ -18,6 +18,8 @@ typedef struct {
     uint32_t code;
 } node_state_t;
 
+/* The plugin (plugin/main.c) calls it first: nobody can press a button here. `game` says which one is open. */
+void node_in_background(uint64_t (*game)(void));
 /* 0, or -1 with why. */
 int node_start(char *why, size_t cap);
 /* Ends every connection and thread: one left behind crashes the next homebrew. Call it until it is 1. */

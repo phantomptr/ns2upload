@@ -6,6 +6,9 @@
 /* Before anything else touches the SD card's state folder: finishes or undoes a file replacement that a
  * crash or a power cut interrupted. `state_dir` must exist. 0 or an errno. */
 int nx_posix_init(const char *state_dir);
+/* At most so many files at once, for a program that shares the console with a game. Unset, AVA1 finds the console's
+ * limit by opening files until it refuses, and for that moment nobody else can open any. */
+extern int nx_posix_files;
 
 /* Paths in `folder` (under NS2_SAVES_DIR) lead to the mounted device `device`, for reading only. `i` is one of
  * NX_FOLDERS places. NULL: nothing new is opened there; the device must stay mounted until nx_posix_users is 0,

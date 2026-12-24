@@ -308,13 +308,26 @@ int __wrap_lstat(const char *path, struct stat *st) {
     return rc;
 }
 
+int nx_posix_files;
+/* One more number for one file on the card. */
+static int another(void) {
+    static int first = -1;
+    int fd;
+    if (first < 0) first = __real_open(g_stand_in, O_RDONLY);
+    fd = first < 0 ? -1 : dup(first);
+    if (fd < nx_posix_files) return fd;
+    __real_close(fd);
+    errno = EMFILE;
+    return -1;
+}
+
 int __wrap_open(const char *path, int flags, int mode) {
     char buf[PATH_CAP];
     const char *p;
     int fd, err, folder;
     struct stat st;
     /* AVA1 opens /dev/null again and again to learn how many files the system allows: count real ones. */
-    if (strcmp(path, "/dev/null") == 0 && g_stand_in[0]) return __real_open(g_stand_in, O_RDONLY);
+    if (strcmp(path, "/dev/null") == 0 && g_stand_in[0]) return nx_posix_files ? another() : __real_open(g_stand_in, O_RDONLY);
     if (!(p = enter(path, buf, &folder))) return -1;
     if (p != path && ((flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC)))) {
         leave(folder);

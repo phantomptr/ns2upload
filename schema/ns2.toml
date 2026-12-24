@@ -46,6 +46,12 @@ value = 10
 doc = "RPC `restore.state`: empty request, `RestoreState` reply."
 
 [[const]]
+name = "METHOD_HELPER_MODE"
+ty = "u16"
+value = 11
+doc = "RPC `helper.mode`: empty request, `HelperMode` reply. A helper without it is the program."
+
+[[const]]
 name = "RESTORE_IDLE"
 ty = "u8"
 value = 0
@@ -157,4 +163,12 @@ fields = [
   { name = "done", ty = "u32", doc = "Steps of the plan done." },
   { name = "total", ty = "u32", doc = "Steps in the plan." },
   { name = "message", ty = "str", doc = "Why it failed." },
+]
+
+[[struct]]
+name = "HelperMode"
+doc = "Which helper answers: the program with its screen, or the plugin behind everything."
+fields = [
+  { name = "background", ty = "u8", doc = "1: the plugin. It has no screen, so it cannot pair or put anything back." },
+  { name = "game", ty = "u64", doc = "The game that is open, as far as the plugin knows; 0: none." },
 ]

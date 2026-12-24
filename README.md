@@ -4,8 +4,8 @@ A time machine for a Switch 2: versions of your saves and homebrew setup, kept o
 
 > Early development, tested on one Switch 2 (system 23.0.1).
 
-- **helper/**: a homebrew program (`.nro`) that serves the [AVA1](https://github.com/phantomptr/ava1) protocol on port 9140.
-- **engine/**: `ns2upload`, a page in your browser that backs up the console each time you open NS2Upload on it, also for a phone and in Docker; and `ns2`, the same from the command line. Both send files and folders, encrypted and verified; an interrupted copy goes on where it stopped, and sending a folder again sends only what changed. `ns2 <address> backup <folder>` makes a version of everything, `ns2 history <folder>` lists them, `ns2 <address> restore <folder>/<version>/<what>` puts a part back after a button on the console.
+- **helper/**: a homebrew program (`.nro`) that serves the [AVA1](https://github.com/phantomptr/ava1) protocol on port 9140. Press − in it to switch on "Background": then the same runs behind everything as a kaiHEN plugin, and backups need nothing opened.
+- **engine/**: `ns2upload`, a page in your browser that backs up the console by itself (each time you open NS2Upload on it; with "Background", after each game), also for a phone and in Docker; and `ns2`, the same from the command line. Both send files and folders, encrypted and verified; an interrupted copy goes on where it stopped, and sending a folder again sends only what changed. `ns2 <address> backup <folder>` makes a version of everything, `ns2 history <folder>` lists them, `ns2 <address> restore <folder>/<version>/<what>` puts a part back after a button on the console.
 
 Read the [design](docs/DESIGN.md), how to [build and use it](docs/DEVELOPMENT.md), the [test results](docs/TESTING.md) and the [status](docs/STATUS.md).
 

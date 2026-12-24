@@ -9,7 +9,9 @@
 
 #include "ava1_data.h"
 #include "ava1_events.h"
+#include "ava1_frame.h"
 #include "ava1_gen.h"
+#include "ava1_ns2_gen.h"
 #include "ava1_server.h"
 #include "ava1_store.h"
 #include "ava1_thread.h"
@@ -29,6 +31,8 @@ static uint32_t g_code;
 static u64 g_asked_at;
 static char g_firmware[24];
 static int g_started;
+static uint64_t (*g_game)(void); /* set: in the background */
+void node_in_background(uint64_t (*game)(void)) { g_game = game; }
 
 static int may_read(const char *abs, int unsafe_read) {
     (void)unsafe_read; /* no path is worth an exception yet */
@@ -55,11 +59,50 @@ static void on_end(const ava1_end_t *e) {
     fprintf(stderr, "[end] %s\n", line);
 }
 
+/* AVA1 keeps a transfer that has ended for 10 s, with half a dozen threads and their stacks. A backup is one transfer
+ * after the other, and the plugin has not the memory for all of these at once. */
+typedef struct {
+    uint8_t id[AVA1_MAX_JOBS][16];
+    int n;
+} ended_t;
+static void note_ended(ava1_job_t *j, void *ctx) {
+    ended_t *e = ctx;
+    if (j->concluded_ms && e->n < AVA1_MAX_JOBS) memcpy(e->id[e->n++], j->id, 16);
+}
+static void free_ended(void) {
+    ended_t e;
+    ava1_job_t *j;
+    e.n = 0;
+    ava1_job_foreach(note_ended, &e);
+    while (e.n-- > 0)
+        if ((j = ava1_job_find(e.id[e.n])) != NULL && ava1_job_retire_ended(j) != 0) ava1_job_put(j);
+    if (ava1_frame_pool_outstanding() == 0) ava1_frame_pool_trim(); /* the buffers it keeps for the next upload, 4 MiB each */
+}
+
+static int mode(uint8_t *out, size_t cap, size_t *out_len) {
+    ava1_helper_mode_t m;
+    ava1_w_t w;
+    memset(&m, 0, sizeof m);
+    m.background = g_game != NULL;
+    m.game = g_game ? g_game() : 0;
+    ava1_w_init(&w, out, cap);
+    if (ava1_helper_mode_encode(&m, &w) != 0) return AVA1_ERR_INTERNAL;
+    *out_len = w.len;
+    return AVA1_STATUS_OK;
+}
+
 #define STR(field, text) (ni.field = (const uint8_t *)(text), ni.field##_len = (uint32_t)strlen(text))
 static int rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out, size_t cap, size_t *out_len) {
     ava1_node_info_t ni;
     ava1_w_t w;
-    int rc = ava1_data_rpc(method, body, len, out, cap, out_len);
+    int rc;
+    if (g_game) free_ended();
+    if (method == AVA1_METHOD_HELPER_MODE) return mode(out, cap, out_len);
+    if (g_game && (method == AVA1_METHOD_RESTORE_BEGIN || method == AVA1_METHOD_RESTORE_ASK)) {
+        ava1_rpc_msg(out, cap, out_len, "Open NS2Upload on the console first: putting something back needs a button there");
+        return AVA1_ERR_BUSY;
+    }
+    rc = ava1_data_rpc(method, body, len, out, cap, out_len);
     if (rc == -1) rc = card_rpc(method, out, cap, out_len);
     if (rc == -1) rc = restore_rpc(method, body, len, out, cap, out_len);
     if (rc == -1) rc = saves_rpc(method, body, len, out, cap, out_len);
@@ -124,6 +167,14 @@ int node_start(char *why, size_t cap) {
     dc.workers_start = 2;
     dc.workers_min = 1;
     dc.workers_max = 4; /* the filesystem service answers few requests at once */
+    if (g_game) { /* little memory, and a game may want the card */
+        dc.workers_max = 2;
+        dc.budget = 12u << 20;
+        dc.ctl_cap = 8u << 20;
+        /* A transfer that was cut off keeps its memory this long, not 10 minutes; it goes on without that. Longer than
+         * it takes to read the biggest folder: until then a new transfer counts as cut off, too. */
+        dc.park_ms = 120000;
+    }
     ava1_events_set_path(NS2_STATE_DIR "/events.txt");
     if ((rc = ava1_data_start(&dc)) != 0) {
         snprintf(why, cap, "Transfers cannot start: %s", strerror(-rc));
@@ -182,6 +233,7 @@ void node_state(node_state_t *out) {
     ava1_online_t on[4];
     unsigned opened = saves_opened(); /* first: a device that comes after the look below may open one at once */
     int n = ava1_server_online(on, 4);
+    if (g_game) free_ended();
     memset(out, 0, sizeof *out);
     out->devices = n;
     if (n == 0) saves_close_until(opened);

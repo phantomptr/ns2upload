@@ -22,6 +22,8 @@
 #define AVA1_METHOD_RESTORE_ASK 9ULL
 /* RPC `restore.state`: empty request, `RestoreState` reply. */
 #define AVA1_METHOD_RESTORE_STATE 10ULL
+/* RPC `helper.mode`: empty request, `HelperMode` reply. A helper without it is the program. */
+#define AVA1_METHOD_HELPER_MODE 11ULL
 /* `RestoreState.state`: nothing asked for. */
 #define AVA1_RESTORE_IDLE 0ULL
 /* `RestoreState.state`: waiting for a button on the console. */
@@ -205,6 +207,21 @@ int ava1_restore_state_decode(const uint8_t *buf, size_t len, ava1_restore_state
 int ava1_restore_state_append(ava1_w_t *blob, const ava1_restore_state_t *m);
 int ava1_restore_state_next(ava1_r_t *it, ava1_restore_state_t *out);
 int ava1_restore_state_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* Which helper answers: the program with its screen, or the plugin behind everything. */
+typedef struct {
+    /* 1: the plugin. It has no screen, so it cannot pair or put anything back. */
+    uint8_t background;
+    /* The game that is open, as far as the plugin knows; 0: none. */
+    uint64_t game;
+} ava1_helper_mode_t;
+
+int ava1_helper_mode_encode(const ava1_helper_mode_t *m, ava1_w_t *w);
+int ava1_helper_mode_decode(const uint8_t *buf, size_t len, ava1_helper_mode_t *m);
+
+int ava1_helper_mode_append(ava1_w_t *blob, const ava1_helper_mode_t *m);
+int ava1_helper_mode_next(ava1_r_t *it, ava1_helper_mode_t *out);
+int ava1_helper_mode_count(const uint8_t *p, uint32_t len, uint32_t *count);
 
 extern const char *const ava1_ns2_message_names[];
 extern const size_t ava1_ns2_message_count;

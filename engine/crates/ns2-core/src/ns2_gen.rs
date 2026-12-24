@@ -20,6 +20,8 @@ pub const METHOD_RESTORE_BEGIN: u16 = 8;
 pub const METHOD_RESTORE_ASK: u16 = 9;
 /// RPC `restore.state`: empty request, `RestoreState` reply.
 pub const METHOD_RESTORE_STATE: u16 = 10;
+/// RPC `helper.mode`: empty request, `HelperMode` reply. A helper without it is the program.
+pub const METHOD_HELPER_MODE: u16 = 11;
 /// `RestoreState.state`: nothing asked for.
 pub const RESTORE_IDLE: u8 = 0;
 /// `RestoreState.state`: waiting for a button on the console.
@@ -418,11 +420,47 @@ impl Message for RestoreState {
     }
 }
 
+/// Which helper answers: the program with its screen, or the plugin behind everything.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HelperMode {
+    /// 1: the plugin. It has no screen, so it cannot pair or put anything back.
+    pub background: u8,
+    /// The game that is open, as far as the plugin knows; 0: none.
+    pub game: u64,
+}
+
+impl Message for HelperMode {
+    const NAME: &'static str = "HelperMode";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.u8(self.background);
+        w.u64(self.game);
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.background = r.u8()?;
+        m.game = r.u64()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
 /// The extension's conformance helpers.
 pub mod conformance {
 use super::*;
 /// Every message and struct, by name (conformance tests).
-pub const ALL: &[&str] = &["SaveInfo", "SaveList", "SaveRef", "SaveOpened", "SaveClosed", "CardEntry", "CardList", "RestoreBegun", "RestoreAsk", "RestoreState", ];
+pub const ALL: &[&str] = &["SaveInfo", "SaveList", "SaveRef", "SaveOpened", "SaveClosed", "CardEntry", "CardList", "RestoreBegun", "RestoreAsk", "RestoreState", "HelperMode", ];
 
 #[doc(hidden)]
 pub fn sample(name: &str, rng: &mut SplitMix) -> Option<Vec<u8>> {
@@ -437,6 +475,7 @@ pub fn sample(name: &str, rng: &mut SplitMix) -> Option<Vec<u8>> {
         "RestoreBegun" => RestoreBegun { root: rng.ascii(20), }.to_bytes().ok(),
         "RestoreAsk" => RestoreAsk { what: rng.ascii(20), version: rng.ascii(20), }.to_bytes().ok(),
         "RestoreState" => RestoreState { state: rng.next_u64() as u8, done: rng.next_u64() as u32, total: rng.next_u64() as u32, message: rng.ascii(20), }.to_bytes().ok(),
+        "HelperMode" => HelperMode { background: rng.next_u64() as u8, game: rng.next_u64(), }.to_bytes().ok(),
         _ => None,
     }
 }
@@ -457,6 +496,7 @@ pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Result<Vec<u8>, String>> {
         "RestoreBegun" => rt::<RestoreBegun>(bytes),
         "RestoreAsk" => rt::<RestoreAsk>(bytes),
         "RestoreState" => rt::<RestoreState>(bytes),
+        "HelperMode" => rt::<HelperMode>(bytes),
         _ => return None,
     })
 }

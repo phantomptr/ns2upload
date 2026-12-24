@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use ns2_core::client::{Client, CodeWanted, Hold, Moved, Pairing, Say};
+use ns2_core::client::{mode, Client, CodeWanted, Hold, Mode, Moved, Pairing, Say};
 use ns2_core::{backup, restore, transfer, Res};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
@@ -16,7 +16,7 @@ pub struct Settings {
     pub console: String,
     /// Where the versions go, on the computer the engine runs on.
     pub folder: String,
-    /// Back up each time NS2Upload is opened on the console.
+    /// Back up without being asked: see `due`.
     pub auto: bool,
 }
 #[derive(Serialize, Deserialize, Default)]
@@ -24,6 +24,8 @@ pub struct Settings {
 struct Kept {
     settings: Settings,
     key: Option<String>,
+    /// When a backup last ended well, in seconds since 1970.
+    backed_up: u64,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -42,6 +44,8 @@ pub enum Console {
         name: String,
         firmware: String,
         helper: String,
+        /// Nothing is open there: the plugin answers, which cannot put anything back.
+        background: bool,
     },
 }
 
@@ -79,6 +83,7 @@ pub struct App {
     pub console: Mutex<Console>,
     pub job: Mutex<Job>,
     task: Mutex<Option<tokio::task::AbortHandle>>,
+    keeping: Mutex<()>,
     /// The code the console shows. Another one is asked for after `CODE_LASTS`.
     code: Mutex<Option<(CodeWanted, Hold, Instant)>>,
     /// The settings changed, or the console was paired: look again.
@@ -94,7 +99,7 @@ impl App {
         let _ = std::fs::remove_dir_all(dir.join("incoming")); // files from the browser that never got further
         let mut kept: Kept = match std::fs::read(dir.join("engine.json")) {
             Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", dir.join("engine.json").display()))?,
-            Err(_) => Kept { settings: Settings { auto: true, ..Default::default() }, key: None },
+            Err(_) => Kept { settings: Settings { auto: true, ..Default::default() }, ..Default::default() },
         };
         if lan && kept.key.is_none() {
             let mut b = [0u8; 16];
@@ -115,6 +120,7 @@ impl App {
             console: Mutex::default(),
             job: Mutex::default(),
             task: Mutex::default(),
+            keeping: Mutex::default(),
             code: Mutex::default(),
             look: Notify::new(),
         }))
@@ -129,13 +135,20 @@ impl App {
         if !s.console.chars().all(ok) {
             return Err("the console's address looks like 192.168.1.20: NS2Upload shows it on the TV".into());
         }
-        let path = self.dir.join("engine.json");
-        let mut kept: Kept = serde_json::from_slice(&std::fs::read(path)?)?;
-        kept.settings = s.clone();
-        keep(&self.dir, &kept)?;
+        self.change(|k| k.settings = s.clone())?;
         *self.settings.lock().unwrap() = s;
         self.look.notify_one();
         Ok(())
+    }
+
+    fn kept(&self) -> Res<Kept> {
+        Ok(serde_json::from_slice(&std::fs::read(self.dir.join("engine.json"))?)?)
+    }
+    fn change(&self, how: impl FnOnce(&mut Kept)) -> Res<()> {
+        let _one = self.keeping.lock().unwrap();
+        let mut kept = self.kept()?;
+        how(&mut kept);
+        keep(&self.dir, &kept)
     }
 
     pub fn root(&self) -> PathBuf {
@@ -230,10 +243,12 @@ impl App {
         Ok(())
     }
 
-    pub fn backup(self: &Arc<Self>, without: Option<Vec<String>>) -> Result<u64, Busy> {
-        let root = self.root();
+    /// `unasked`: nobody pressed a button for it.
+    pub fn backup(self: &Arc<Self>, unasked: bool) -> Result<u64, Busy> {
+        let (root, app) = (self.root(), self.clone());
         self.start("backup", String::new(), move |c| async move {
-            let o = backup::backup(&c, &root, without).await?;
+            let o = if unasked { backup::backup_unasked(&c, &root).await? } else { backup::backup(&c, &root, None).await? };
+            app.change(|k| k.backed_up = now())?;
             if !o.problems.is_empty() {
                 return Err(format!("Not everything could be copied. {}", o.problems.join(". ")).into());
             }
@@ -249,6 +264,9 @@ impl App {
         let plain = |p: &str| Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_)));
         if version.is_empty() || version.contains(['/', '\\']) || !plain(version) || !plain(what) {
             return Err("that is not in a backup".into());
+        }
+        if matches!(*self.console.lock().unwrap(), Console::Here { background: true, .. }) {
+            return Err("open NS2Upload on the console first: putting something back needs a button there".into());
         }
         let path = self.root().join(version).join(what);
         Ok(self.start("restore", format!("/{}", what.trim_start_matches("setup/")), move |c| async move {
@@ -310,6 +328,25 @@ impl App {
     }
 }
 
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+/// Whether to back up a console that is there all the time, because the plugin answers. Best is the moment a game
+/// was closed: it has saved, and nobody is playing. `came`: it was not there at the last look; `since`: the last backup.
+pub(crate) fn due(game_before: u64, game: u64, came: bool, since: Duration) -> bool {
+    const MINUTE: u64 = 60;
+    let longer = |minutes: u64| since > Duration::from_secs(minutes * MINUTE);
+    match (game_before, game) {
+        (0, 0) => longer(if came { 10 } else { 6 * 60 }),
+        (_, 0) => true,
+        _ => longer(24 * 60), // some leave a game open for days
+    }
+}
+/// A look at the console while it is there, and the time between two backups that did not go well.
+const LOOK: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 20 });
+const AGAIN: Duration = Duration::from_secs(15 * 60);
+
 fn keep(dir: &Path, k: &Kept) -> Res<()> {
     let (path, tmp) = (dir.join("engine.json"), dir.join("engine.json.new"));
     let mut o = std::fs::OpenOptions::new();
@@ -321,10 +358,12 @@ fn keep(dir: &Path, k: &Kept) -> Res<()> {
     Ok(())
 }
 
-/// Knows whether the console is there, and backs it up each time it comes.
+/// Knows whether the console is there, and backs it up: the program each time it is opened, the plugin when it is `due`.
 pub async fn watch(app: Arc<App>) {
     let set = |c: Console| *app.console.lock().unwrap() = c;
     let mut here = String::new(); // the console that was there at the last look
+    let (mut game, mut tried) = (0, None::<Instant>); // of a console with the plugin
+    let mut was = Mode::default();
     loop {
         app.code.lock().unwrap().take_if(|(.., since)| since.elapsed() > CODE_LASTS);
         let settings = app.settings.lock().unwrap().clone();
@@ -340,12 +379,12 @@ pub async fn watch(app: Arc<App>) {
             continue;
         };
         let session = match c.pair().await {
-            Ok(Pairing::Known(s)) => match c.info(&s).await {
-                Ok(i) => {
-                    set(Console::Here { name: i.name, firmware: i.firmware, helper: i.helper });
-                    Some(s)
+            Ok(Pairing::Known(s)) => match (c.info(&s).await, mode(&s).await) {
+                (Ok(i), Ok(m)) => {
+                    set(Console::Here { name: i.name, firmware: i.firmware, helper: i.helper, background: m.background });
+                    Some((s, m))
                 }
-                Err(_) => None, // gone while we asked: the next look says so
+                _ => None, // gone while we asked: the next look says so
             },
             Ok(Pairing::Code(wanted)) => {
                 here.clear();
@@ -365,23 +404,41 @@ pub async fn watch(app: Arc<App>) {
             }
         };
         drop(hold);
-        let Some(s) = session else {
+        let Some((s, mut m)) = session else {
             tokio::select! {
                 () = tokio::time::sleep(Duration::from_secs(4)) => {}
                 () = app.look.notified() => {}
             }
             continue;
         };
-        if here != settings.console {
-            here = settings.console;
-            if settings.auto && !settings.folder.is_empty() {
-                let _ = app.backup(None);
-            }
+        let auto = settings.auto && !settings.folder.is_empty();
+        // The program was opened, also when the plugin answered until then.
+        let mut came = here != settings.console;
+        let opened = !m.background && (came || was.background);
+        (here, was) = (settings.console, m);
+        if auto && opened {
+            let _ = app.backup(true);
         }
         // Open for as long as nobody else needs the console: its end says that the console went away.
-        tokio::select! {
-            _ = s.closed() => {}
-            () = app.look.notified() => {}
+        loop {
+            if m.background {
+                let since = Duration::from_secs(now().saturating_sub(app.kept().map_or(0, |k| k.backed_up)));
+                let closed = game != 0 && m.game == 0;
+                let wanted = due(game, m.game, came, since) && (closed || tried.is_none_or(|t| t.elapsed() > AGAIN));
+                (game, came) = (m.game, false);
+                if auto && wanted {
+                    tried = Some(Instant::now());
+                    let _ = app.backup(true);
+                }
+            }
+            tokio::select! {
+                _ = s.closed() => break,
+                () = app.look.notified() => break,
+                () = tokio::time::sleep(LOOK), if m.background => match mode(&s).await {
+                    Ok(now) => m = now,
+                    Err(_) => break,
+                }
+            }
         }
     }
 }

@@ -13,6 +13,9 @@ void saves_close_all(void);
 /* The same for those opened until now: `upto` is what saves_opened() said. */
 unsigned saves_opened(void);
 void saves_close_until(unsigned upto);
+/* Called all the time by the plugin: closes a save from which nobody has read for IDLE_S. A computer may stay
+ * connected for days, and the one that opened it may have been cut off. */
+void saves_close_idle(void);
 /* 0: something is still being read in one; asked again later, it may have ended. */
 int saves_all_closed(void);
 

@@ -126,3 +126,15 @@ async fn what_would_lose_something_is_refused() {
     assert!(error(restore(&b.client, &b.dir).await).contains("not in a backup"));
     assert!(b.console.plans.lock().unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn needs_the_program_with_its_button() {
+    let b = Bench::new("restore-background").await;
+    b.put("switch/app", b"one");
+    let one = b.run().await.made.unwrap();
+    b.put("switch/app", b"two");
+    *b.console.background.lock().unwrap() = Some(0);
+    let why = error(put_back(&b, &one, "setup/switch").await);
+    assert!(why.contains("open NS2Upload on the console"), "{why}");
+    assert_eq!(crate::backup::history(&b.root()).unwrap().len(), 1, "refused before it did anything");
+}

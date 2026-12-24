@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include "ava1_ns2_gen.h"
+#include "background.h"
 #include "node.h"
 #include "nx_threads.h"
 #include "restore.h"
@@ -58,7 +59,14 @@ static void draw(const char *trouble) {
         printf("\x1b[K\n\x1b[33;1mPutting back %s: %u of %u. Do not switch the console off.\x1b[0m\x1b[K\n", r.what, (unsigned)r.done, (unsigned)r.total);
     else if (r.state == AVA1_RESTORE_DONE) printf("\x1b[K\n\x1b[32;1m%s is back\x1b[0m\x1b[K\n", r.what);
     else if (r.state == AVA1_RESTORE_FAILED) printf("\x1b[K\n\x1b[31;1mNothing was put back. %s\x1b[0m\x1b[K\n", r.message);
-    printf("\x1b[K\nY Pair a device    + Close\x1b[K\n\x1b[K\n");
+    if (background_state() != BG_UNKNOWN) {
+        int on = background_state() == BG_ON;
+        printf("Background %s\x1b[K\n", on ? "\x1b[32;1mon\x1b[0m, your computer can back up without NS2Upload being open" : "off, your computer can back up only while this is open");
+        if (background_gave_up()) printf("           \x1b[33;1mIt switched itself off: it ended badly soon after its start.\x1b[0m\x1b[K\n");
+    }
+    printf("\x1b[K\nY Pair a device    ");
+    if (background_state() != BG_UNKNOWN) printf("- Background %s    ", background_state() == BG_ON ? "off" : "on");
+    printf("+ Close\x1b[K\n\x1b[K\n");
     log_tail(tail);
     for (i = 0; i < NODE_LOG_LINES; i++) printf("\x1b[37;2m%.78s\x1b[0m\x1b[K\n", tail[i]);
     printf("\x1b[J");
@@ -75,6 +83,9 @@ int main(void) {
     padInitializeDefault(&pad);
     appletSetAutoSleepDisabled(true); /* asleep, the console drops the network */
     appletSetFocusHandlingMode(AppletFocusHandlingMode_NoSuspend); /* keep going behind the HOME menu */
+    printf("Starting...\n");
+    consoleUpdate(NULL);
+    background_take_over();
     if (!sockets_start()) snprintf(trouble, sizeof trouble, "The network service did not start");
     else (void)node_start(trouble, sizeof trouble);
 
@@ -85,6 +96,7 @@ int main(void) {
         if ((down & HidNpadButton_Plus) && !restore_busy()) break;
         if (down & (HidNpadButton_X | HidNpadButton_B)) restore_answer((down & HidNpadButton_X) != 0);
         if ((down & HidNpadButton_Y) && !trouble[0]) node_open_pairing();
+        if ((down & HidNpadButton_Minus) && !restore_busy()) background_switch(background_state() != BG_ON);
         if (tick % 15 == 0) draw(trouble[0] ? trouble : NULL);
         if (++tick % 60 == 0) {
             log_flush();
@@ -108,6 +120,8 @@ int main(void) {
     fprintf(stderr, "[node] closed\n");
     log_flush();
     socketExit();
+    background_hand_over();
+    log_flush();
     consoleExit(NULL);
     return 0;
 }
