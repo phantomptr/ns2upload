@@ -37,7 +37,7 @@ const sentences = {
   away: () => ['The console is not there', 'Open NS2Upload on the console. Its backups can still be looked at here.'],
   stranger: () => ['The console does not know this computer yet', 'Press Y, Pair a device, on the console. A code comes up on the TV.'],
   code: () => ['Pair with the console', 'It shows a code on the TV now. Type it here, once for this computer.'],
-  here: (c) => [`${c.name} is here`, `System ${c.firmware}`],
+  here: (c) => [`${c.name} is here`, c.background ? `System ${c.firmware}. It is backed up also when NS2Upload is not open there. To put something back, open it.` : `System ${c.firmware}`],
 };
 
 function showNow() {

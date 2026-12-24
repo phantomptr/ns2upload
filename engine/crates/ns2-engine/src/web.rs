@@ -48,7 +48,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/state", get(state))
         .route("/api/settings", post(settings))
         .route("/api/code", post(code))
-        .route("/api/backup", post(|State(a): Shared| async move { started(a.backup(None)) }))
+        .route("/api/backup", post(|State(a): Shared| async move { started(a.backup(false)) }))
         .route("/api/stop", post(|State(a): Shared| async move { a.stop()?; Answer::Ok(Json(json!({}))) }))
         .route("/api/versions", get(versions))
         .route("/api/version", get(version))

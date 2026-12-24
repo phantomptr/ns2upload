@@ -57,7 +57,7 @@ async fn call(app: &Arc<App>, name: &str, args: &Value) -> Result<Value, String>
             Ok(json!({ "settings": settings, "console": console, "job": job }))
         }
         "backups" => Ok(json!(summaries(app).await.map_err(|_| "the backup folder cannot be read")?)),
-        "backup" => follow(app, app.backup(None)).await,
+        "backup" => follow(app, app.backup(false)).await,
         "restore" => {
             let r = app.restore(&arg("version")?, &arg("what")?).map_err(text)?;
             follow(app, r).await

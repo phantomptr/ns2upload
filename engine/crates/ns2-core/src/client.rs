@@ -187,6 +187,22 @@ pub fn read<M: Message>(body: &[u8]) -> Result<M, CallError> {
     M::decode(body).map_err(|e| CallError::Refused(ava1::gen::ERR_PROTOCOL, format!("the helper's answer is not valid: {e}")))
 }
 
+/// Which helper answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Mode {
+    /// The plugin, with nothing open on the console: it has no screen, so no pairing and no putting back.
+    pub background: bool,
+    /// The game that is open; only the plugin knows it.
+    pub game: u64,
+}
+pub async fn mode(s: &Session) -> Result<Mode, CallError> {
+    match call(s, crate::ns2_gen::METHOD_HELPER_MODE, &[]).await {
+        Ok(b) => read::<crate::ns2_gen::HelperMode>(&b).map(|m| Mode { background: m.background == 1, game: m.game }),
+        Err(CallError::Refused(ava1::gen::ERR_UNKNOWN_METHOD, _)) => Ok(Mode::default()),
+        Err(e) => Err(e),
+    }
+}
+
 /// What a job counts and does not send, because it is here already or left out.
 #[derive(Default)]
 pub struct Skipped {

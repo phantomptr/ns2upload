@@ -18,12 +18,12 @@ use crate::backup::{hash, make, plan, remove};
 use crate::client::{call, read, CallError, Client, Say, AWAY};
 use crate::ns2_gen::{self, RestoreAsk, RestoreBegun, RestoreState, SaveList};
 use crate::push::push;
-use crate::versions::{link, place, Entry, Item, Version};
+use crate::versions::{link, place, Entry, Item, Version, LOG};
 use crate::Res;
 
 /// Put back only when named, not along with the folder they are in: an older helper may not know how to go on,
 /// and kaiHEN's log is its diary, not the setup (and open while kaiHEN runs).
-const ONLY_BY_NAME: [&str; 2] = ["/switch/ns2upload.nro", "/kaihen/hen-log.txt"];
+const ONLY_BY_NAME: [&str; 3] = ["/switch/ns2upload.nro", "/kaihen/plugins/ns2upload", LOG];
 
 pub struct Restored {
     pub what: String,
@@ -159,7 +159,7 @@ fn within(p: &str, top: &str) -> bool {
     p.strip_prefix(&top).is_some_and(|r| r.is_empty() || r.starts_with('/'))
 }
 fn chosen(top: &str, p: &str) -> bool {
-    within(p, top) && (top.eq_ignore_ascii_case(p) || !ONLY_BY_NAME.iter().any(|n| p.eq_ignore_ascii_case(n)))
+    within(p, top) && !ONLY_BY_NAME.iter().any(|n| within(p, n) && !within(top, n))
 }
 
 /// Waits until the console has done it, or has not.
@@ -208,7 +208,7 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
 
     let _console = c.hold().await?;
     c.line("Backing up what is on the console now");
-    let o = make(c, &root, None).await?;
+    let o = make(c, &root, None, false).await?;
     let before = o.made.or(o.last).ok_or("there is no backup")?;
     let now = Version::load(&root.join(&before))?.ok_or("the backup is not there")?;
     if now.console != version.console {
@@ -266,7 +266,7 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
     wait(c, Some(s)).await?;
 
     c.line("Reading it back");
-    let o = make(c, &root, None).await?;
+    let o = make(c, &root, None, false).await?;
     let after = o.made.or(o.last).ok_or("there is no backup")?;
     let after = Version::load(&root.join(after))?.ok_or("the backup is not there")?;
     let is = both(&choice, &after, &root)?;

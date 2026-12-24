@@ -152,3 +152,39 @@ async fn speaks_mcp() {
     e.until("refused", |s| s["job"]["error"].as_str().is_some_and(|e| e.contains("refused on the console"))).await;
     assert!(!e.tool("restore", json!({})).await.0 && !e.tool("nothing", json!({})).await.0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_console_that_is_always_there_is_backed_up_after_a_game() {
+    let e = Engine::new("engine-background").await;
+    let game = |g| *e.bench.console.background.lock().unwrap() = Some(g);
+    game(0);
+    e.settings(true).await;
+    let done = |id: u64| move |s: &Value| s["job"]["running"] == false && s["job"]["id"] == id;
+    e.until("backed up when it came", done(1)).await;
+    let s = e.until("here", |s| s["console"]["state"] == "here").await;
+    assert_eq!(s["console"]["background"], true);
+    let v = e.get("/api/versions").await;
+    let (status, why) = e.post("/api/restore", json!({ "version": v[0]["name"], "what": "setup/switch/app" })).await;
+    assert!(status == 400 && why["error"].as_str().unwrap().contains("open NS2Upload on the console"), "{why}");
+
+    game(0x0100_0000_0000_1000);
+    e.bench.save(7, "Anna", 2, b"level 2");
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(e.get("/api/state").await["job"]["id"], 1, "not while somebody plays");
+    game(0);
+    let s = e.until("backed up after the game", done(2)).await;
+    assert_eq!(s["job"]["result"], "Backed up");
+
+    // The program is opened: as ever, a backup, and things can be put back.
+    *e.bench.console.background.lock().unwrap() = None;
+    e.settings(true).await; // looks again, as when the helper changes
+    e.until("backed up when it was opened", done(3)).await;
+}
+
+#[test]
+fn when_a_backup_is_due() {
+    use crate::app::due;
+    let h = |hours: u64| Duration::from_secs(hours * 3600);
+    assert!(due(5, 0, false, h(0)) && due(0, 0, true, h(1)) && due(0, 0, false, h(7)) && due(5, 5, false, h(25)));
+    assert!(!due(0, 0, true, h(0)) && !due(0, 0, false, h(5)) && !due(0, 5, false, h(7)) && !due(5, 6, false, h(1)));
+}
