@@ -8,6 +8,8 @@ pub mod names;
 mod ns2_gen;
 mod push;
 pub mod restore;
+#[cfg(any(test, feature = "stand-in"))]
+pub mod stand_in;
 pub mod transfer;
 pub mod versions;
 

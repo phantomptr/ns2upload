@@ -3,6 +3,8 @@
 mod app;
 mod guard;
 mod mcp;
+#[cfg(test)]
+mod tests;
 mod web;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};

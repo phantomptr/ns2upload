@@ -84,10 +84,12 @@ async function look() {
 
 // ---- before: the versions
 
+// In the middle of a sentence: "today", but "Friday".
+const inner = (s) => /^(Today|Yesterday)$/.test(day(s)) ? day(s).toLowerCase() : day(s);
 const what = (v) => {
   if (v.first) return `The first one: ${count(v.saves, 'save', 'saves')}, ${size(v.bytes)}`;
   const [a, b, ...rest] = v.changes.map(([item, how]) => `${item}: ${how}`);
-  return [a, b, rest.length && `and ${rest.length} more`].filter(Boolean).join('. ');
+  return [a, b].filter(Boolean).join(', ') + (rest.length ? `, and ${count(rest.length, 'other', 'others')}` : '');
 };
 
 async function loadVersions() {
@@ -131,7 +133,7 @@ async function choose(name, scroll) {
 
 function save(v, i) {
   const notes = [
-    i.files === 0 ? 'Empty: the game never saved' : i.saved_at && `Saved ${day(i.saved_at).toLowerCase()}, ${time(i.saved_at)}`,
+    i.files === 0 ? 'Empty: the game never saved' : i.saved_at && `Saved ${inner(i.saved_at)}, ${time(i.saved_at)}`,
     i.old_because && `An older copy: ${i.old_because}`,
     i.too_deep && 'Something in it is nested too deep for the console to read',
   ];
@@ -179,7 +181,7 @@ function dialog(box, value, act) {
 }
 
 function ask(v, path, name) {
-  $('ask-title').textContent = `Put back ${name} from ${day(v.made).toLowerCase()}, ${time(v.made)}?`;
+  $('ask-title').textContent = `Put back ${name} from ${inner(v.made)}, ${time(v.made)}?`;
   $('ask-more').textContent = state.console.state === 'here' ? (path.startsWith('saves/') ? 'Close the game first.' : '') : 'The console is not there: open NS2Upload on it first.';
   dialog($('ask'), 'yes', async () => {
     await call('/api/restore', { version: v.name, what: path });

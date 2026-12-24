@@ -4,6 +4,10 @@ description = "What NS2Upload does with a Switch 2: transfers, backups, putting 
 version.workspace = true
 edition.workspace = true
 
+[features]
+# The stand-in console, for tests of other crates.
+stand-in = []
+
 [dependencies]
 ava1.workspace = true
 tokio.workspace = true

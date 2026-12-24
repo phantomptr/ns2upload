@@ -2,7 +2,8 @@
 use std::sync::atomic::Ordering::SeqCst;
 
 use super::*;
-use crate::backup::tests::{tree, Bench, KART};
+use crate::backup::tests::{tree, KART};
+use crate::stand_in::Bench;
 
 const SECOND: Duration = Duration::from_millis(1100); // versions are named, and files dated, in seconds
 

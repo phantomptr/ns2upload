@@ -770,6 +770,7 @@ dependencies = [
  "axum",
  "futures-util",
  "getrandom 0.4.4",
+ "http-body-util",
  "ns2-core",
  "open",
  "qrcode",

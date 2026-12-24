@@ -20,4 +20,6 @@ open = "5"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 [dev-dependencies]
+ns2-core = { path = "../ns2-core", features = ["stand-in"] }
+http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

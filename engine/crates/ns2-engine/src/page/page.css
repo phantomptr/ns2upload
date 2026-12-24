@@ -48,7 +48,7 @@ progress { width: 100%; height: .6rem; }
 #job.button #job-line { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
 
 #versions button { position: relative; display: block; width: 100%; text-align: left; background: none; color: inherit; padding: .5rem .8rem; margin: 0 0 .25rem -.8rem; border-radius: .6rem; font-weight: 400; }
-#versions button::before { left: -1.9rem; top: 1rem; width: .875rem; height: .875rem; background: var(--before); box-shadow: 0 0 0 .2rem var(--page); transition: scale .18s ease-out; }
+#versions button::before { left: -1.7rem; top: 1rem; width: .875rem; height: .875rem; background: var(--before); box-shadow: 0 0 0 .2rem var(--page); transition: scale .18s ease-out; }
 #versions button:hover { background: color-mix(in oklab, var(--rail) 35%, transparent); }
 #versions button[aria-current=true] { background: color-mix(in oklab, var(--before) 14%, transparent); }
 #versions button[aria-current=true]::before { scale: 1.75; }
@@ -94,7 +94,7 @@ body.drop { outline: .4rem dashed var(--now); outline-offset: -.8rem; }
   #time { padding-left: 2.75rem; }
   #time::before { left: .45rem; }
   .now::before { left: -2.95rem; }
-  #versions button::before { left: -1.7rem; }
+  #versions button::before { left: -1.5rem; }
   .thing { grid-template-columns: 1fr auto; }
   .thing .size { grid-column: 1; grid-row: 2; }
   .thing button.quiet { grid-column: 2; grid-row: 1 / span 2; }

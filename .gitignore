@@ -66,3 +66,6 @@ helper/build/
 helper/probe/build/
 helper/tests/build/
 engine/target/
+
+# Pictures and logs of the page under test
+.playwright-mcp/
