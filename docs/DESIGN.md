@@ -81,28 +81,35 @@ Where the SD card differs from POSIX. Each of these broke or would have broken A
 - **Helper** (`helper/`, built with ounce-devkit): AVA1's node plus a few calls of its own. State in `/config/ns2upload`.
 - **AVA1** (`third_party/ava1`, pinned to a tag): encryption, pairing with a code on the TV, resume, verification. Unmodified. What the console lacks is supplied at link time by `helper/source/nx_posix.c`, tested on the PC against a model of the card's rules with the power cut at every step.
 - **ns2-core** (`engine/crates/ns2-core`): transfers, backups, putting them back. `ns2` (ns2-cli) and `ns2upload` (ns2-engine) are two faces of it.
-- **Engine** (`ns2upload`): one program that serves its page, backs up each time the helper is opened on the console, and answers MCP at `/mcp`. PS4Upload's app was not ported: it is large and about a PS4, and one page serves computer, phone and Docker alike.
+- **Engine** (`ns2upload`): one program that serves its page, backs up by itself, and answers MCP at `/mcp`. PS4Upload's app was not ported: it is large and about a PS4, and one page serves computer, phone and Docker alike.
 - **One connection for each computer**: the helper ends the older one when a computer connects again. So whoever works with the console holds a lock file in the state folder and the others wait (`Client::hold`); the engine's idle connection makes room.
 - **The computer connects to the console**, never the other way: a network may not let the console reach the computer.
 
-### A program first, a plugin later
+### A program, and a plugin behind it
 
-| | Program (`.nro`) | Plugin (`/kaihen/plugins/*.nso`) |
+| | Program (`.nro`) | Plugin (`/kaihen/plugins/ns2upload`) |
 |---|---|---|
-| Runs | while it is open | from start-up, also during games |
-| If it goes wrong | close it; at worst back to HOME | can hold up kaiHEN's start; needs the SD card taken out to undo |
-| Fits | everything in phases 1 to 3 | backups that need no thought |
-| Others do it | most tools | FTP, file transfer, streaming, Discord status |
+| Runs | while it is open | from the start of the console, also during games |
+| Does | everything | backups and files; no pairing and no putting back, which need its screen and buttons |
+| If it goes wrong | close it; at worst back to HOME | a crash ends only the plugin (tried) |
 
-The program came first: every feature works in it, and "open it and it catches up" is already useful.
+Both are the same node (`helper/source`), with the same port, key and state folder, so they take turns: the program ends the plugin when it opens and starts it when it closes. The program carries the plugin inside, keeps it up to date, and switches it on and off with − ("Background"). Off means that nothing of it stays on the card.
 
-What reading kaiHEN's plugin guide (`libkaihen/PLUGINS.md`, 2026-12-07) settled for the plugin; nothing of it has been run:
+What keeps the plugin from being a nuisance (`helper/source/background.h`):
 
-- kaiHEN itself starts before the plugins, and a plugin that fails to start stops only the plugins after it. Homebrew can start and stop one plugin while the console runs (`HenPluginAction_Start`), so ours can be tried without leaving it to the next start.
-- It is still a process of the system: a crash may take the console down, and kaiHEN then has to be started again by hand. So it is installed by the person, from the program's screen, and it looks for its guard file before anything else.
-- The program and the plugin share a port, a key and a state folder: the program asks the plugin to close (`pluginServiceAcceptExit`) and starts it again when it ends.
-- It has no screen: pairing and putting back stay in the program.
-- **To measure first:** how much memory a plugin gets (AVA1 wants some 64 MB), what a backup costs a running game, and what sleep does to its connections.
+- Switching it on does not make it start with the console yet: it carries kaiHEN's own mark for that (`flags/manual.flag`) and removes it itself after it has run well for a minute.
+- It leaves a guard file for its first minute. Found at its start, that means the last one ended badly soon after its own, perhaps with the whole console: then it switches itself off, and the program says so.
+- 64 MiB of heap out of 193 for all of the system's programs. It needs 7 idle, up to 35 in a backup, 44 when several were cut off just before. For that AVA1 reads less far ahead in the plugin (`helper/plugin/small_send.sh`; AVA1 has no setting for it) and finished transfers are released at once.
+- It opens a few hundred files less than the program to learn AVA1's limit, because for that moment nobody else could open any.
+- It closes a save from which nobody has read for 15 s: a game may not start on a save that is held open.
+
+kaiHEN's plugin guide is `third_party/kaihen/libkaihen/PLUGINS.md`. A plugin needs a kaiHEN that can start and stop plugins (6 December 2026); with an older one the program works as before and does not offer it.
+
+### When the engine backs up by itself
+
+With the program: each time it is opened. With the plugin the console is always there, so (`due` in `app.rs`): when a game was closed, because it has saved then and nobody is playing; when the console comes back after more than 10 minutes without a backup; every 6 hours; and with a game left open, once a day. That game's own save is refused by the console until it is closed; the backup then keeps the copy before and says so.
+
+Versions made this way make room (`versions::thin`): all of the last week stay, then the last one of each day, after two months the last one of each month. A version that somebody asked for is never removed.
 
 ### Saves
 
@@ -141,7 +148,8 @@ One plain folder per version, `2026-12-23 17.05.11/`, with `saves/<user>/<title 
 - No new version when no contents changed; a new date alone is no change.
 - One folder holds one console's backups.
 - **It is not encrypted**, and a setup can contain console keys and passwords of other homebrew. Whoever can read the folder can read those.
-- Nothing is ever deleted yet. Automatic backups (phase 4) will need a rule for that.
+- Only automatic versions are ever removed, see above.
+- What kaiHEN notes at each start or game (its log, three status files) is not part of a backup: with it no two would be the same.
 
 ## Safety rules
 
@@ -162,7 +170,7 @@ Each ends in something usable, tried on the console.
 | 1 | **Time machine**: back up all saves and the homebrew setup, keep versions, show what changed. `ns2 backup`, `ns2 history` | **Works** ([results](TESTING.md#backup-of-the-switch-2--2026-12-23)) |
 | 2 | **Put it back**: files of the setup and saves, with Hozon's safeguards | **Works** ([results](TESTING.md#putting-a-version-back--2026-12-23)) |
 | 3 | Engine with a page for computer and phone, automatic backups while it runs, MCP, Docker | **Works** ([results](TESTING.md#the-engine-and-its-page--2026-12-23)) |
-| 4 | The plugin (loader, core and guard): backups with no one opening anything | next |
+| 4 | The plugin: backups with no one opening anything | **Works** ([results](TESTING.md#the-plugin--2026-12-24)), except that starting with the console is not tried yet |
 | Any time | For our own homebrew: send, start, read the log | |
 
 The backup comes before the app because it is the reason to install it, and the command line proves it sooner.
@@ -175,7 +183,8 @@ The backup comes before the app because it is the reason to install it, and the 
 - Copying from one folder of the console to another through AVA1 (`job.copy`) must stay off: the card gives every file the same inode number, which its loop check relies on.
 - AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
 - Restores are uploaded to a new folder under a new job id each time, so an interrupted upload starts over. AVA1 1.0.24 would allow one id that resumes; not changed yet.
-- Sleep, handheld mode and the wired network are untested.
+- Sleep, handheld mode, the wired network and the plugin's start together with the console are untested.
+- While a homebrew program has a file open, the folder at the top of the card that holds it is kept as the copy before (seen: hbmenu and `/config`). The backup after it was closed has it.
 
 ## Open decisions
 

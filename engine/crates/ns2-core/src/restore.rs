@@ -15,7 +15,7 @@ use ava1::source::LocalSource;
 use ava1::wire::Message;
 
 use crate::backup::{hash, make, plan, remove};
-use crate::client::{call, read, CallError, Client, Say, AWAY};
+use crate::client::{call, mode, read, CallError, Client, Say, AWAY};
 use crate::ns2_gen::{self, RestoreAsk, RestoreBegun, RestoreState, SaveList};
 use crate::push::push;
 use crate::versions::{is_note, link, place, Entry, Item, Version};
@@ -207,6 +207,11 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
     };
 
     let _console = c.hold().await?;
+    let session = c.paired().await?;
+    if mode(&session).await?.background {
+        return Err("open NS2Upload on the console first: putting something back needs a button there".into());
+    }
+    session.close().await;
     c.line("Backing up what is on the console now");
     let o = make(c, &root, None, false).await?;
     let before = o.made.or(o.last).ok_or("there is no backup")?;

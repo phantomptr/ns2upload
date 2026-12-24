@@ -1,5 +1,13 @@
 #include "background.h"
 
+#if !__has_include("plugin_nso.h")
+/* Built without the plugin, as the console-testbed does: then there is none. */
+void background_take_over(void) {}
+void background_hand_over(void) {}
+void background_switch(int on) { (void)on; }
+bg_state_t background_state(void) { return BG_UNKNOWN; }
+int background_gave_up(void) { return 0; }
+#else
 #include <kaihen.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,3 +131,4 @@ void background_hand_over(void) {
     serviceClose(&g_hen);
     g_have = 0;
 }
+#endif
