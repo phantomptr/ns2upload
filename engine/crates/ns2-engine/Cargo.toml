@@ -3,6 +3,7 @@ name = "ns2-engine"
 description = "ns2upload: NS2Upload's page for a computer or phone, automatic backups, and MCP for agents"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "ns2upload"

@@ -179,5 +179,4 @@ The backup comes before the app because it is the reason to install it, and the 
 
 ## Open decisions
 
-1. **License.** Proposed: GPL-3.0-or-later, as PS4Upload and PS5Upload, whose code it will reuse. kaiHEN's own code (GPL-2.0 only) must then not be copied in; its plugin library is ISC and can be used.
-2. **AVA1.** Its session advises moving the replace, folder-sync and file-limit hooks into AVA1 itself. That needs approval for Switch work in that repository. Until then the shim here does the job.
+1. **AVA1.** Its session advises moving the replace, folder-sync and file-limit hooks into AVA1 itself. That needs approval for Switch work in that repository. Until then the shim here does the job.

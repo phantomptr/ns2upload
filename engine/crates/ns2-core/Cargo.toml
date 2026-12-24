@@ -3,6 +3,7 @@ name = "ns2-core"
 description = "What NS2Upload does with a Switch 2: transfers, backups, putting them back"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [features]
 # The stand-in console, for tests of other crates.

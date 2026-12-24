@@ -13,7 +13,11 @@ Read the [design](docs/DESIGN.md), how to [build and use it](docs/DEVELOPMENT.md
 
 Keep source, reusable setup scripts, documentation, and meaningful tests in Git. Keep machine-specific configuration, backups, packet captures, diagnostics, credentials, console keys, and downloaded binaries outside Git; `.local/` is reserved for private local state.
 
-Before importing code from another project, review its license and preserve required attribution. No project license has been selected yet.
+Before importing code from another project, review its license and preserve required attribution.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The programs are built with code under other licenses: AVA1 (MIT or Apache-2.0), BLAKE3 (CC0 or Apache-2.0), Monocypher (BSD-2-Clause or CC0) and libounce/libnx (ISC). kaiHEN's own code is GPL-2.0-only and must not be copied in; its `libkaihen` is ISC and can be used.
 
 ## References
 

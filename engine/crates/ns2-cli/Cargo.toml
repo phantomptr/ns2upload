@@ -3,6 +3,7 @@ name = "ns2-cli"
 description = "ns2: NS2Upload from the command line"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "ns2"
