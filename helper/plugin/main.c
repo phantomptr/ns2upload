@@ -5,6 +5,7 @@
 #include <kaihen/plugin.h>
 #include <malloc.h>
 #include <stdio.h>
+#include <string.h>
 #include <switch.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -68,6 +69,11 @@ static int touch(const char *path) {
     return close(fd) == 0;
 }
 
+static void forget_bad_starts(void) {
+    unlink(BG_GUARD_2);
+    unlink(BG_GUARD);
+}
+
 static int sockets_start(void) {
     SocketInitConfig c = *socketGetDefaultInitConfig();
     c.num_bsd_sessions = 12;
@@ -87,27 +93,33 @@ static void say_memory(void) {
     if (now > most) fprintf(stderr, "[background] %zu of %zu MiB of memory needed\n", most = now, __nx_heap_size >> 20);
 }
 
+/* 1: devices can connect. When it starts together with the console, the network may not be ready yet: the caller tries again. */
+static int come_up(int *sockets) {
+    static char was[200];
+    char trouble[200] = "the network service did not start";
+    if ((*sockets || (*sockets = sockets_start())) && node_start(trouble, sizeof trouble) == 0) return 1;
+    if (strcmp(was, trouble) != 0) fprintf(stderr, "[background] %s; trying again\n", trouble);
+    snprintf(was, sizeof was, "%s", trouble);
+    return 0;
+}
+
 static void serve(Handle leave) {
-    char trouble[200] = "";
+    int sockets = 0, up, proven = 0;
     unsigned tick;
     log_start();
-    if (!sockets_start()) {
-        fprintf(stderr, "[background] the network service did not start\n");
-        log_flush();
-        svcWaitSynchronizationSingle(leave, UINT64_MAX);
-        return;
-    }
     node_in_background(game);
-    if (node_start(trouble, sizeof trouble) != 0) fprintf(stderr, "[background] %s\n", trouble);
+    up = come_up(&sockets);
     for (tick = 1; R_FAILED(svcWaitSynchronizationSingle(leave, TICK_NS)); tick++) {
         node_state_t s;
-        node_state(&s); /* closes what a device that went away has left open */
+        if (!up && tick % TICKS(5) == 0) up = come_up(&sockets);
+        if (up) node_state(&s); /* closes what a device that went away has left open */
         saves_close_idle();
         if (tick % TICKS(2) == 0) nx_threads_reap();
         if (tick % TICKS(10) == 0) say_memory(), log_flush();
-        if (tick == TICKS(BG_PROVEN_S) && !trouble[0]) {
+        if (tick == TICKS(BG_PROVEN_S)) forget_bad_starts();
+        if (tick >= TICKS(BG_PROVEN_S) && up && !proven) {
+            proven = 1;
             if (unlink(BG_TRIAL) == 0) unlink(BG_MANUAL); /* from now on it starts with the console */
-            unlink(BG_GUARD);
             fprintf(stderr, "[background] runs well\n");
         }
     }
@@ -120,7 +132,7 @@ static void serve(Handle leave) {
     }
     fprintf(stderr, "[background] closed\n");
     log_flush();
-    socketExit();
+    if (sockets) socketExit();
 }
 
 int main(void) {
@@ -136,13 +148,13 @@ int main(void) {
     if (R_SUCCEEDED(rc)) {
         struct stat st;
         /* The guard before anything that could go wrong. Without a place for it: do not run. */
-        if (stat(BG_GUARD, &st) == 0) {
+        if (stat(BG_GUARD_2, &st) == 0) {
             touch(BG_MANUAL);
             touch(BG_GAVE_UP);
             unlink(BG_TRIAL);
-            unlink(BG_GUARD);
+            forget_bad_starts();
         } else {
-            run = touch(BG_GUARD);
+            run = touch(stat(BG_GUARD, &st) == 0 ? BG_GUARD_2 : BG_GUARD);
         }
     }
     svcSignalEvent(ready);
@@ -150,7 +162,7 @@ int main(void) {
         if (R_SUCCEEDED(timeInitialize())) __libnx_init_time();
         serve(leave);
         timeExit();
-        unlink(BG_GUARD);
+        forget_bad_starts();
     }
     fsdevUnmountAll();
     fsExit();
