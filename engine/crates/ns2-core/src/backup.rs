@@ -14,22 +14,19 @@ use ava1::journal::{job_dir, Journal, State};
 use ava1::manifest::Manifest;
 use ava1::packlog::{LoggedGroup, PackOpts};
 use ava1::ranges::{Need, RangeSet};
-use ava1::recv::{download_open, download_run, LocalSink, RecvOptions, Sink};
+use ava1::recv::{download_run, LocalSink, RecvOptions, Sink};
 use ava1::send::{Progress, SendError};
 use ava1::session::Session;
 use ava1::wire::Message;
 
 use crate::client::{call, read, reason, show, CallError, Client, Skipped, AWAY};
 use crate::ns2_gen::{self, CardList, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
+use crate::transfer::open_download;
 use crate::versions::{self, changes, intact, left_out, link, place, protect, Change, Entry, Item, Version, RECORD, UNFINISHED};
 use crate::Res;
 
 /// At the top of the card and not the person's: the console's own encrypted folder, and what Windows leaves.
 const NOT_OURS: [&str; 2] = ["Nintendo", "System Volume Information"];
-
-/// How long to wait for a console that is busy with the same download: AVA1 1.0.24 first reads the whole folder
-/// for the run that was cut off, which takes long for a big one.
-const BUSY: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
 
 pub struct Outcome {
     /// The new version's name; none when nothing changed since the last one.
@@ -219,17 +216,7 @@ impl Run<'_> {
         // The same id for the same place, so that a download that stopped goes on.
         let h = blake3::hash(format!("backup {} {src}", ava1::hex::encode(&s.peer_key())).as_bytes());
         let id: [u8; 16] = h.as_bytes()[..16].try_into().unwrap();
-        // After a run that was cut off, the console may still be ending its job of this id, and is busy until then.
-        let started = Instant::now();
-        let (mut job, m) = loop {
-            let mut job = s.job(id);
-            match download_open(&mut job, src, flags, credit).await {
-                Err(SendError::Refused { status: gen::ERR_BUSY, .. }) if started.elapsed() < BUSY => {}
-                r => break (job, r?),
-            }
-            drop(job);
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        };
+        let (mut job, m) = open_download(s, id, src, flags, credit).await?;
         let name = |p: &str| if single { String::new() } else { p.to_string() };
         let old: HashMap<&str, &Entry> = prev.iter().flat_map(|(_, i)| &i.files).map(|f| (f.path.as_str(), f)).collect();
         let had = |e: &ava1::manifest::Entry| {

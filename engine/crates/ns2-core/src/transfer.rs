@@ -1,17 +1,37 @@
 //! Files to and from the console, as they are.
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ava1::gen;
 use ava1::manifest::{self, Manifest};
-use ava1::recv::{download_job, download_open, LocalSink, RecvOptions};
+use ava1::recv::{self, LocalSink, RecvOptions};
+use ava1::router::JobLink;
 use ava1::send::{Progress, SendError};
+use ava1::session::Session;
 use ava1::source::LocalSource;
 
-use crate::client::{show, Client};
+use crate::client::{reason, show, Client};
 use crate::push::push;
 use crate::{names, Res};
+
+/// How long to wait for a console that is busy: with a download of the same id that was cut off (AVA1 1.0.24 first
+/// reads the whole folder for it), or, in the background, without memory until others have ended.
+const BUSY: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
+
+/// Opens a download, and asks again while the console is busy.
+pub(crate) async fn open_download(s: &Session, id: [u8; 16], src: &str, flags: u32, credit: u64) -> Result<(JobLink, Arc<Manifest>), SendError> {
+    let started = Instant::now();
+    loop {
+        let mut job = s.job(id);
+        match recv::download_open(&mut job, src, flags, credit).await {
+            Err(SendError::Refused { status: gen::ERR_BUSY, .. }) if started.elapsed() < BUSY => {}
+            r => return r.map(|m| (job, m)),
+        }
+        drop(job);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
 
 pub struct Sent {
     pub dest: String,
@@ -75,7 +95,7 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
     let shown = show(c, &progress, Arc::default());
     let jobs_dir = c.state.join("receive");
     std::fs::create_dir_all(&jobs_dir)?;
-    // The console says whether it is a file: a file asked for as a folder is refused, so ask again.
+    // Most are files. A folder asked for as a file is refused as such: then ask for the folder.
     let mut result = Err(SendError::Cancelled);
     for (single, flags) in [(true, gen::JF_SINGLE_FILE), (false, 0)] {
         let o = RecvOptions {
@@ -88,14 +108,20 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
             progress_deadline: None,
         };
         let sink = Arc::new(LocalSink::new(to.clone(), single));
-        result = download_job(&mut s.job(ava1::keys::random_bytes()?), path, flags, sink, o).await;
-        if !matches!(result, Err(SendError::Refused { .. })) {
+        result = match open_download(&s, ava1::keys::random_bytes()?, path, flags, o.credit).await {
+            Ok((mut job, m)) => recv::download_run(&mut job, m, None, sink, o).await,
+            Err(e) => Err(e),
+        };
+        if !matches!(result, Err(SendError::Refused { status: gen::ERR_PROTOCOL, .. })) {
             break;
         }
     }
     shown.abort();
     s.close().await;
-    let r = result?;
+    let r = result.map_err(|e| match e {
+        SendError::Refused { status, message } => reason(status, message),
+        e => e.to_string(),
+    })?;
     Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent: r.bytes, twice: 0, seconds: started.elapsed().as_secs_f64() })
 }
 
@@ -104,9 +130,33 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
 pub async fn list(c: &Client, path: &str) -> Res<Vec<(String, u64)>> {
     let _console = c.hold().await?;
     let s = c.paired().await?;
-    let mut job = s.job(ava1::keys::random_bytes()?);
-    let m = download_open(&mut job, path, 0, 0).await?;
+    let (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, 0, 0).await?;
     let _ = job.control.send(&gen::JobCancel { job_id: job.job_id, reason: gen::ERR_CANCELLED }).await;
     s.close().await;
     Ok(m.entries.iter().filter(|e| e.kind == gen::ENTRY_FILE).map(|e| (e.path.clone(), e.size)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    use super::*;
+    use crate::stand_in::Bench;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gets_a_file_or_a_folder_also_from_a_busy_console() {
+        let b = Bench::new("get").await;
+        b.put("switch/app/a.nro", b"program");
+        let to = b.dir.join("here");
+        assert_eq!(get(&b.client, "/switch/app", &to).await.unwrap().files, 1);
+        assert_eq!(std::fs::read(to.join("app/a.nro")).unwrap(), b"program");
+        b.console.busy.store(1, SeqCst);
+        get(&b.client, "/switch/app/a.nro", &to).await.unwrap();
+        assert_eq!(std::fs::read(to.join("a.nro")).unwrap(), b"program");
+
+        b.console.busy.store(u64::MAX, SeqCst);
+        let why = get(&b.client, "/switch/app/a.nro", &to.join("2")).await.err().unwrap().to_string();
+        assert!(why.contains("busy"), "{why}");
+        assert!(!to.join("2/a.nro").exists());
+    }
 }
