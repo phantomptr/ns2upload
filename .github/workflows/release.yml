@@ -1,19 +1,14 @@
 name: release
-# Builds and tests everything a release has, for every system.
+# Builds and tests everything a release has, for every system. Not for every change: while the repository is private,
+# its build time is paid for, and a Mac's most of all.
 #   By hand (gh workflow run release.yml --ref <branch>): the files are kept with the run for a week, nothing else.
-#   A pull request that changes how this is done: the same.
 #   A tag vX.Y.Z: a DRAFT release with them, which only the project's own people see. Publishing it is done by hand.
 on:
   workflow_dispatch:
-  pull_request:
-    paths: [.github/workflows/release.yml, tools/package.sh, tools/notices.py, helper/toolchain.Dockerfile, engine/Cargo.lock]
   push:
     tags: ['v*']
 permissions:
   contents: read
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
   # Without it each program is some 35 MB.
