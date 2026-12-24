@@ -13,8 +13,10 @@
 #include "ava1_server.h"
 #include "ava1_store.h"
 #include "ava1_wire.h"
+#include "card.h"
 #include "nx_posix.h"
 #include "policy.h"
+#include "saves.h"
 
 #define PAIRING_S 120
 
@@ -55,6 +57,8 @@ static int rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out,
     ava1_node_info_t ni;
     ava1_w_t w;
     int rc = ava1_data_rpc(method, body, len, out, cap, out_len);
+    if (rc == -1) rc = card_rpc(method, out, cap, out_len);
+    if (rc == -1) rc = saves_rpc(method, body, len, out, cap, out_len);
     if (rc != -1) return rc;
     if (method != AVA1_METHOD_NODE_INFO) return AVA1_ERR_UNKNOWN_METHOD;
     memset(&ni, 0, sizeof ni);
@@ -121,7 +125,7 @@ int node_start(char *why, size_t cap) {
         return -1;
     }
     cfg.data = ava1_data_hooks();
-    cfg.caps = AVA1_CAP_DATA_PLANE | AVA1_CAP_JOB_RECOVERY;
+    cfg.caps = AVA1_CAP_MGMT | AVA1_CAP_DATA_PLANE | AVA1_CAP_JOB_RECOVERY;
     if ((rc = ava1_server_start(&cfg)) != 0) {
         ava1_data_stop();
         snprintf(why, cap, "Cannot listen on port %d: %s", NODE_PORT, strerror(-rc));
@@ -138,6 +142,7 @@ int node_stop(void) {
     ava1_server_stop();
     ava1_data_stop();
     for (i = 0; i < 200 && (ava1_server_conns() > 0 || ava1_server_rpc_inflight() > 0); i++) svcSleepThread(100000000);
+    saves_close_all();
     svcSleepThread(200000000); /* a detached thread leaves the count just before it ends */
     g_started = 0;
     return ava1_server_conns();
@@ -150,6 +155,7 @@ void node_state(node_state_t *out) {
     int n = ava1_server_online(on, 4);
     memset(out, 0, sizeof *out);
     out->devices = n;
+    if (n == 0) saves_close_all();
     if (n > 0) snprintf(out->device, sizeof out->device, "%s", on[0].name);
     out->pairing_open = ava1_server_pairing_open();
     pthread_mutex_lock(&g_mu);

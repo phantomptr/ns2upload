@@ -4,7 +4,7 @@ IMAGE ?= ounce-devkit
 CONSOLE ?=
 DEVKIT = $(DOCKER) run --rm --network none -u $(shell id -u):$(shell id -g) -v "$(CURDIR):/w"
 
-.PHONY: helper probe send send-probe test clean
+.PHONY: helper probe send send-probe test gen clean
 helper:
 	$(DEVKIT) -w /w/helper $(IMAGE) make -j8
 probe:
@@ -17,6 +17,12 @@ send-probe: probe
 test:
 	$(MAKE) -C helper/tests
 	python3 -m unittest discover -s tests
+	cd engine && cargo test
+# The helper's own calls, for both sides, after a change to schema/ns2.toml.
+gen:
+	cargo run -q --manifest-path third_party/ava1/Cargo.toml --target-dir engine/target/ava1-gen -p ava1-gen --locked -- \
+		--ext ns2 --schema schema/ns2.toml --rust engine/crates/ns2-cli/src/ns2_gen.rs --c-dir helper/source/gen \
+		--source schema/ns2.toml --regenerate "run make gen"
 clean:
 	rm -rf helper/build helper/probe/build helper/tests/build
 

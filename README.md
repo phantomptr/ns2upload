@@ -1,11 +1,11 @@
 # ns2upload
 
-A time machine for a Switch 2 (planned: versions of your saves and homebrew setup, kept on your computer), and verified file transfers (working). The sibling of [PS5Upload](https://github.com/phantomptr/ps5upload) and [PS4Upload](https://github.com/phantomptr/ps4upload), for consoles running [kaiHEN](https://github.com/ouncebrew/kaihen).
+A time machine for a Switch 2: versions of your saves and homebrew setup, kept on your computer (putting one back is not built yet), and verified file transfers. The sibling of [PS5Upload](https://github.com/phantomptr/ps5upload) and [PS4Upload](https://github.com/phantomptr/ps4upload), for consoles running [kaiHEN](https://github.com/ouncebrew/kaihen).
 
 > Early development. There is a helper for the console and a command-line client; no app yet.
 
 - **helper/**: a homebrew program (`.nro`) that serves the [AVA1](https://github.com/phantomptr/ava1) protocol on port 9140.
-- **engine/**: `ns2`, the client. It sends and fetches files and folders, encrypted and verified; an interrupted copy goes on where it stopped, and sending a folder again sends only what changed.
+- **engine/**: `ns2`, the client. It sends and fetches files and folders, encrypted and verified; an interrupted copy goes on where it stopped, and sending a folder again sends only what changed. `ns2 <address> backup <folder>` makes a version of everything, `ns2 history <folder>` lists them.
 
 Read the [design](docs/DESIGN.md), how to [build and use it](docs/DEVELOPMENT.md), the [test results](docs/TESTING.md) and the [status](docs/STATUS.md).
 

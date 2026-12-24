@@ -11,3 +11,7 @@ int card_stat(const char *p, struct stat *st);
 int card_lstat(const char *p, struct stat *st);
 #define __real_stat_nx card_stat
 #define __real_lstat_nx card_lstat
+/* readdir too, so that a test can make it fail. */
+#include <dirent.h>
+struct dirent *card_readdir(DIR *d);
+#define __real_readdir_nx card_readdir

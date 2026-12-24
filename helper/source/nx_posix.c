@@ -1,6 +1,7 @@
 #include "nx_posix.h"
 #include "nx_compat.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -12,6 +13,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "policy.h"
+
 #define PATH_CAP 1100 /* AVA1_MAX_PATH (1024) and a suffix */
 #define ASIDE ".ns2old"
 #define RC_LOCKED 0xE02 /* the filesystem's "target locked": the file is open */
@@ -20,9 +23,12 @@ int __real_open(const char *path, int flags, ...);
 int __real_close(int fd);
 int __real_fsync(int fd);
 int __real_rename(const char *from, const char *to);
+DIR *__real_opendir(const char *path);
+struct dirent *__real_readdir(DIR *d);
 #ifndef __real_stat_nx /* the PC test puts its model of the card here */
 int __real_stat(const char *path, struct stat *st);
 int __real_lstat(const char *path, struct stat *st);
+#define __real_readdir_nx __real_readdir
 #define __real_stat_nx __real_stat
 #define __real_lstat_nx __real_lstat
 #endif
@@ -123,6 +129,96 @@ static int fd_of(const char *path, int *flags) {
     return fd;
 }
 
+/* ---- folders that are not on the card ---------------------------------------------------------
+ * AVA1 names a job's folder by an absolute path, and a save is mounted as a device of its own
+ * ("ns2sv0:/"). So paths under NS2_SAVES_DIR lead to those devices, for reading only. */
+static struct {
+    char folder[64]; /* empty: free */
+    char device[16];
+    unsigned too_deep;
+} g_folders[NX_FOLDERS];
+static pthread_mutex_t g_folders_mu = PTHREAD_MUTEX_INITIALIZER;
+
+void nx_posix_folder(int i, const char *folder, const char *device) {
+    pthread_mutex_lock(&g_folders_mu);
+    snprintf(g_folders[i].folder, sizeof g_folders[i].folder, "%s", folder ? folder : "");
+    snprintf(g_folders[i].device, sizeof g_folders[i].device, "%s", device ? device : "");
+    g_folders[i].too_deep = 0;
+    pthread_mutex_unlock(&g_folders_mu);
+}
+unsigned nx_posix_too_deep(int i) {
+    unsigned n;
+    pthread_mutex_lock(&g_folders_mu);
+    n = g_folders[i].too_deep;
+    pthread_mutex_unlock(&g_folders_mu);
+    return n;
+}
+/* The filesystem takes no path longer than this (libnx cuts it off, and then finds nothing). A save can hold
+ * deeper folders all the same: seen in one that an exploit had written to. */
+#define CARD_PATH_MAX 768
+static int too_deep(const char *path, const char *real) {
+    int i;
+    if (real == path || strlen(strchr(real, ':') + 1) <= CARD_PATH_MAX) return 0;
+    pthread_mutex_lock(&g_folders_mu);
+    for (i = 0; i < NX_FOLDERS; i++) {
+        size_t f = strlen(g_folders[i].folder);
+        if (f && strncmp(path, g_folders[i].folder, f) == 0) g_folders[i].too_deep++;
+    }
+    pthread_mutex_unlock(&g_folders_mu);
+    return 1;
+}
+
+/* The path the console knows: `path` itself, or `buf` for one in a mounted folder. NULL with ENOENT: in
+ * NS2_SAVES_DIR, and nothing is mounted there. */
+static const char *real_path(const char *path, char buf[PATH_CAP]) {
+    int i, n = -1;
+    if (!policy_is_save(path)) return path;
+    pthread_mutex_lock(&g_folders_mu);
+    for (i = 0; i < NX_FOLDERS && n < 0; i++) {
+        size_t f = strlen(g_folders[i].folder);
+        if (f && strncmp(path, g_folders[i].folder, f) == 0 && (path[f] == 0 || path[f] == '/'))
+            n = snprintf(buf, PATH_CAP, "%s:%s", g_folders[i].device, path[f] ? path + f : "/");
+    }
+    pthread_mutex_unlock(&g_folders_mu);
+    if (n > 0 && n < PATH_CAP) return buf;
+    errno = ENOENT;
+    return NULL;
+}
+
+/* AVA1 gives no reason when it cannot read a folder it is to send: the log does. */
+static int tell(const char *what, const char *path) {
+    int err = errno;
+    fprintf(stderr, "[sd] cannot %s %s: %s (0x%x)\n", what, path, strerror(err), (unsigned)fsdevGetLastResult());
+    errno = err;
+    return -1;
+}
+
+static __thread DIR *g_broken; /* the folder this thread was last told about */
+
+DIR *__wrap_opendir(const char *path) {
+    char buf[PATH_CAP];
+    const char *p = real_path(path, buf);
+    DIR *d = p ? __real_opendir(p) : NULL;
+    if (d == g_broken) g_broken = NULL; /* another folder at the same address */
+    if (!d && errno != ENOENT) tell("open the folder", path);
+    return d;
+}
+
+/* AVA1 takes an error in the middle of a folder for its end, and would send half of it as the whole. So the
+ * error is an entry that cannot be looked at, which it does refuse. Once: other loops read on to the end. */
+#define UNREADABLE "ns2-unreadable-entry"
+struct dirent *__wrap_readdir(DIR *d) {
+    static struct dirent bad;
+    struct dirent *e;
+    errno = 0;
+    if ((e = __real_readdir_nx(d)) || errno == 0 || errno == ENOENT || d == g_broken) return e;
+    g_broken = d;
+    tell("read on in", "a folder");
+    memset(&bad, 0, sizeof bad);
+    snprintf(bad.d_name, sizeof bad.d_name, UNREADABLE);
+    return &bad;
+}
+
 /* ---- stat of an open file ---------------------------------------------------------------------
  * The console's stat opens the file for reading, which fails while it is open for writing: AVA1 would
  * take its own journal for missing. Such a file is open here, so ask that descriptor. */
@@ -133,18 +229,41 @@ static int stat_open(const char *path, struct stat *st) {
     return -1;
 }
 int __wrap_stat(const char *path, struct stat *st) {
-    return __real_stat_nx(path, st) == 0 ? 0 : stat_open(path, st);
+    char buf[PATH_CAP];
+    const char *p = real_path(path, buf);
+    if (!p) return -1;
+    return __real_stat_nx(p, st) == 0 ? 0 : stat_open(path, st);
 }
+/* AVA1 looks at each entry of a folder it sends with lstat, and leaves out what is neither a file nor a
+ * folder. The helper's own folder says it is such a thing, so that /config can be sent without the key; so
+ * does what nobody can open. */
 int __wrap_lstat(const char *path, struct stat *st) {
-    return __real_lstat_nx(path, st) == 0 ? 0 : stat_open(path, st);
+    char buf[PATH_CAP];
+    const char *p = real_path(path, buf);
+    if (!p) return -1;
+    if (policy_is_state_dir(path) || too_deep(path, p)) {
+        memset(st, 0, sizeof *st);
+        st->st_mode = S_IFIFO;
+        return 0;
+    }
+    if (__real_lstat_nx(p, st) == 0 || stat_open(path, st) == 0) return 0;
+    /* On the card AVA1 often only asks whether something is there; in a save it looks at what was listed. */
+    return errno == ENOENT && p == path ? -1 : tell("look at", path);
 }
 
 int __wrap_open(const char *path, int flags, int mode) {
+    char buf[PATH_CAP];
+    const char *p;
     int fd, err;
     struct stat st;
     /* AVA1 opens /dev/null again and again to learn how many files the system allows: count real ones. */
     if (strcmp(path, "/dev/null") == 0 && g_stand_in[0]) return __real_open(g_stand_in, O_RDONLY);
-    fd = __real_open(path, flags, mode);
+    if (!(p = real_path(path, buf))) return -1;
+    if (p != path && ((flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC)))) {
+        errno = EROFS;
+        return -1;
+    }
+    fd = __real_open(p, flags, mode);
     err = errno;
     if (fd >= 0) {
         note_fd(fd, strdup(path), flags, 0);

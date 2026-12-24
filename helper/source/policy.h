@@ -7,9 +7,13 @@
  * CONTAINS a kept folder has to be refused as well. */
 #define NS2_STATE_DIR "/config/ns2upload"
 #define NS2_LOG_FILE NS2_STATE_DIR "/log.txt"
+/* Not on the card: /.ns2-saves/<save id> is a mounted save, read-only (saves.c, nx_posix.c). */
+#define NS2_SAVES_DIR "/.ns2-saves"
 
 /* 1 = allowed. Paths are absolute from the SD card's root; names ignore case, as on the card. */
 int policy_may_read(const char *path);
 int policy_may_write(const char *path);
+int policy_is_state_dir(const char *path); /* that folder itself, not what is in it */
+int policy_is_save(const char *path);
 
 #endif

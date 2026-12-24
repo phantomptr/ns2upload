@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "nx_posix.h"
+#include "policy.h"
 #include "switch.h"
 
 int __wrap_open(const char *path, int flags, int mode);
@@ -76,6 +77,7 @@ int __real_rename(const char *from, const char *to) {
 int __real_stat(const char *p, struct stat *st);
 int __real_lstat(const char *p, struct stat *st);
 int __wrap_stat(const char *p, struct stat *st);
+int __wrap_lstat(const char *p, struct stat *st);
 int card_stat(const char *p, struct stat *st) {
     g_last = 0;
     if (open_as(p) == 2) return locked();
@@ -100,6 +102,14 @@ static int holds(const char *p, const char *text) {
     (void)!fread(b, 1, sizeof b - 1, f);
     fclose(f);
     return strcmp(b, text) == 0;
+}
+/* A folder that breaks for good after `g_break` entries; -1: none does. */
+static int g_break = -1;
+struct dirent *__real_readdir(DIR *d);
+struct dirent *card_readdir(DIR *d) {
+    if (g_break == 0) { errno = EIO; return NULL; }
+    if (g_break > 0) g_break--;
+    return __real_readdir(d);
 }
 static int entries(const char *dir) {
     DIR *d = opendir(dir);
@@ -140,6 +150,44 @@ int main(void) {
     fd = __wrap_open("d/x", O_RDONLY, 0);
     assert(__wrap_fsync(fd) == 0 && g_commits == 1);
     __wrap_close(fd);
+
+    /* A mounted save: read through its path, never written, gone when it is closed. */
+#define SAVE NS2_SAVES_DIR "/0000000000000007"
+    mkdir("sv:", 0700); mkdir("sv:/slot", 0700); put("sv:/slot/a", "save");
+    assert(__wrap_stat(SAVE, &st) < 0 && errno == ENOENT);
+    nx_posix_folder(1, SAVE, "sv");
+    assert(__wrap_stat(SAVE, &st) == 0 && S_ISDIR(st.st_mode));
+    assert(__wrap_lstat(SAVE "/slot/a", &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 4);
+    assert(entries(SAVE) == 1 && entries(SAVE "/slot") == 1);
+    fd = __wrap_open(SAVE "/slot/a", O_RDONLY, 0);
+    assert(fd >= 0 && pread(fd, b, 4, 0) == 4 && memcmp(b, "save", 4) == 0 && __wrap_close(fd) == 0);
+    assert(__wrap_open(SAVE "/slot/a", O_RDWR, 0) < 0 && errno == EROFS);
+    assert(__wrap_open(SAVE "/new", O_WRONLY | O_CREAT, 0600) < 0 && errno == EROFS);
+    /* Deeper than the console opens: left out, and counted until the save is closed. */
+    {
+        char deep[900] = SAVE "/";
+        memset(deep + strlen(deep), 'A', 760);
+        assert(__wrap_lstat(deep, &st) < 0 && errno == ENAMETOOLONG && nx_posix_too_deep(1) == 0); /* 761 long: the PC's own limit */
+        memset(deep + strlen(deep), 'A', 10);
+        assert(__wrap_lstat(deep, &st) == 0 && !S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode) && nx_posix_too_deep(1) == 1);
+    }
+    assert(__wrap_stat(SAVE "8", &st) < 0 && errno == ENOENT); /* another save's path */
+    nx_posix_folder(1, NULL, NULL);
+    assert(__wrap_open(SAVE "/slot/a", O_RDONLY, 0) < 0 && errno == ENOENT && opendir(SAVE) == NULL);
+    remove("sv:/slot/a"); remove("sv:/slot"); remove("sv:");
+    /* A folder that cannot be read to its end shows an entry that is not there; its end is no error. */
+    {
+        DIR *d = opendir("d");
+        struct dirent *e;
+        g_break = 1;
+        assert(readdir(d) && (e = readdir(d)) && __wrap_lstat(e->d_name, &st) < 0);
+        assert(readdir(d) == NULL && closedir(d) == 0); /* told once: a loop to the end does end */
+        d = opendir("d");
+        assert(readdir(d) && lstat(e->d_name, &st) < 0 && closedir(d) == 0);
+        g_break = -1;
+    }
+    /* The helper's own folder is neither file nor folder to a walk. */
+    assert(__wrap_lstat(NS2_STATE_DIR, &st) == 0 && !S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode));
 
     /* Folders: onto an empty one yes, onto a full one no. */
     mkdir("e", 0700); mkdir("f", 0700); put("e/1", "1");
