@@ -94,7 +94,15 @@ Where the SD card differs from POSIX. Each of these broke or would have broken A
 | Fits | everything in phases 1 to 3 | backups that need no thought |
 | Others do it | most tools | FTP, file transfer, streaming, Discord status |
 
-Start with the program: every feature works in it, and "open it and it catches up" is already useful. The plugin reuses the same `node.c` once the program has proved itself, and is installed only when the person turns it on. SW2Transfer's plugin sets aside 64 MB and 12 connections, so AVA1 should fit. **Unknown:** what it costs a running game.
+The program came first: every feature works in it, and "open it and it catches up" is already useful.
+
+What reading kaiHEN's plugin guide (`libkaihen/PLUGINS.md`, 2026-12-07) settled for the plugin; nothing of it has been run:
+
+- kaiHEN itself starts before the plugins, and a plugin that fails to start stops only the plugins after it. Homebrew can start and stop one plugin while the console runs (`HenPluginAction_Start`), so ours can be tried without leaving it to the next start.
+- It is still a process of the system: a crash may take the console down, and kaiHEN then has to be started again by hand. So it is installed by the person, from the program's screen, and it looks for its guard file before anything else.
+- The program and the plugin share a port, a key and a state folder: the program asks the plugin to close (`pluginServiceAcceptExit`) and starts it again when it ends.
+- It has no screen: pairing and putting back stay in the program.
+- **To measure first:** how much memory a plugin gets (AVA1 wants some 64 MB), what a backup costs a running game, and what sleep does to its connections.
 
 ### Saves
 
