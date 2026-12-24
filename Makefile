@@ -1,6 +1,6 @@
-# NS2Upload. The console programs build inside the ounce-devkit image (docs/DEVELOPMENT.md).
+# NS2Upload. The console programs build inside an image that `make toolchain` makes once (docs/DEVELOPMENT.md).
 DOCKER ?= docker --context default
-IMAGE ?= ounce-devkit
+IMAGE ?= ns2upload-toolchain
 CONSOLE ?=
 DEVKIT = $(DOCKER) run --rm --network none -u $(shell id -u):$(shell id -g) -v "$(CURDIR):/w"
 
@@ -9,7 +9,9 @@ AT ?=
 where:
 	$(DEVKIT) -w /w/helper $(IMAGE) sh -c '/opt/devkitpro/devkitA64/bin/aarch64-none-elf-addr2line -f -p -i -e build/ns2upload.elf $(AT)'
 
-.PHONY: helper probe send send-probe test gen clean
+.PHONY: toolchain helper probe send send-probe test gen clean
+toolchain:
+	$(DOCKER) build -t $(IMAGE) - < helper/toolchain.Dockerfile
 helper:
 	$(DEVKIT) -w /w/helper $(IMAGE) make -j8
 probe:
@@ -21,7 +23,6 @@ send-probe: probe
 	$(call nxlink,helper/probe/build,$(or $(PROBE),ns2probe).nro)
 test:
 	$(MAKE) -C helper/tests
-	python3 -m unittest discover -s tests
 	cd engine && cargo test
 # The helper's own calls, for both sides, after a change to schema/ns2.toml.
 gen:

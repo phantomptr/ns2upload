@@ -1,4 +1,4 @@
-# The helper, ns2upload.nro, with its plugin (plugin/main.c) inside. Runs inside the ounce-devkit image; from the PC use `make helper` in the root.
+# The helper, ns2upload.nro, with its plugin (plugin/main.c) inside. Runs inside the toolchain image; from the PC use `make helper` in the root.
 BUILD := build
 NAME := ns2upload
 VERSION := $(shell sed -n 's/^\#define NODE_VERSION "\(.*\)"/\1/p' source/node.h)
