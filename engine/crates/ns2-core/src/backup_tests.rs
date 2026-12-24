@@ -38,6 +38,7 @@ async fn versions_share_what_did_not_change() {
     b.put("Nintendo/Contents/x", b"the console's own");
     b.put("kaihen/hen-log.txt", b"started");
     b.put("kaihen/x.ini", b"y");
+    b.put("kaihen/layeredfs/status.txt", b"game 1");
     std::fs::File::create(b.dir.join("sd/switch/game.xci")).unwrap().set_len(20 << 20).unwrap();
     b.save(7, "Anna", 1, b"level 1");
     b.save(8, "Ben", 1, b"level 9");
@@ -56,6 +57,7 @@ async fn versions_share_what_did_not_change() {
 
     assert!(b.at(&one.made, "setup/kaihen/x.ini").exists() && !b.at(&one.made, "setup/kaihen/hen-log.txt").exists());
     b.put("kaihen/hen-log.txt", b"started, and more"); // no reason for a version
+    b.put("kaihen/layeredfs/status.txt", b"game 2");
 
     // Nothing changed: no version, hardly any traffic, no save opened.
     let same = b.run().await;

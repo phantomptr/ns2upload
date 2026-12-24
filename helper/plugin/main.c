@@ -146,7 +146,6 @@ int main(void) {
         } else {
             run = touch(BG_GUARD);
         }
-        crash_mark = BG_GUARD;
     }
     svcSignalEvent(ready);
     if (run) {

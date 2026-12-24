@@ -93,6 +93,7 @@ void background_take_over(void) {
         fprintf(stderr, "[background] the plugin was stopped: 0x%x\n", rc);
     }
     g_state = there(BG_NSO) && (!there(BG_MANUAL) || there(BG_TRIAL)) ? BG_ON : BG_OFF;
+    if (g_state == BG_ON && !g_running) fprintf(stderr, "[background] the plugin was not running\n");
     if (g_state == BG_ON && !current()) {
         fprintf(stderr, "[background] the plugin's file is brought up to date\n");
         if (!install()) g_state = BG_OFF;

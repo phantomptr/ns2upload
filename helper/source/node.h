@@ -34,7 +34,4 @@ void log_start(void);
 void log_flush(void);
 void log_tail(char out[NODE_LOG_LINES][NODE_LOG_COLS]);
 
-/* crash.c makes this file as well when the program crashes, and then ends it quietly; NULL: neither. */
-extern const char *crash_mark;
-
 #endif

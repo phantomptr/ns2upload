@@ -150,8 +150,12 @@ pub fn thin(root: &Path, now: i64) -> io::Result<usize> {
     Ok(old.len())
 }
 
-/// kaiHEN's diary. It changes all the time: with it, no two backups would be the same.
-pub const LOG: &str = "/kaihen/hen-log.txt";
+/// kaiHEN's diary and what it notes about its last start or game. They change all the time: with them, no two
+/// backups would be the same.
+const NOTES: [&str; 4] = ["/kaihen/hen-log.txt", "/kaihen/layeredfs/status.txt", "/kaihen/nro-cleanup.txt", "/kaihen/plugin-status.txt"];
+pub fn is_note(path: &str) -> bool {
+    NOTES.iter().any(|n| n.eq_ignore_ascii_case(path))
+}
 /// Installers and images of games, for this console and for emulators.
 const GAMES: [&str; 13] =
     ["nsp", "nsz", "xci", "xcz", "nca", "ncz", "iso", "chd", "cso", "rvz", "wbfs", "3ds", "cia"];

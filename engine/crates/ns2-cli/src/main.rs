@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ns2_core::client::{Client, Pairing, Say};
+use ns2_core::client::{mode, Client, Mode, Pairing, Say};
 use ns2_core::versions::{by_item, changes, How, Version};
 use ns2_core::{backup, restore, transfer, Res};
 
@@ -162,8 +162,14 @@ async fn run() -> Res<()> {
         [console, "info"] => {
             let c = open(console, state).await?;
             let _console = c.hold().await?;
-            let i = c.info(&c.paired().await?).await?;
-            println!("{} ({}), system {}, helper {}", i.name, i.platform, i.firmware, i.helper);
+            let s = c.paired().await?;
+            let (i, m) = (c.info(&s).await?, mode(&s).await?);
+            let how = match m {
+                Mode { background: false, .. } => String::new(),
+                Mode { game: 0, .. } => " in the background".into(),
+                Mode { game, .. } => format!(" in the background, while {game:016X} is open"),
+            };
+            println!("{} ({}), system {}, helper {}{how}", i.name, i.platform, i.firmware, i.helper);
             Ok(())
         }
         [console, "list", path] => {

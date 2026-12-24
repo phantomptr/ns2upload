@@ -239,10 +239,10 @@ impl Run<'_> {
             let same = !item.id.starts_with("save:") && f.hash.is_some() && f.size == e.size && f.mtime == e.mtime && e.mtime != 0;
             (same && intact(&place(dir, &f.path), f)).then_some(f)
         };
-        let is_log = |p: &str| format!("{src}/{p}").eq_ignore_ascii_case(versions::LOG);
+        let is_note = |p: &str| versions::is_note(&format!("{src}/{p}"));
         let (mut have, mut left) = (BTreeSet::new(), BTreeSet::new());
         for (i, e) in m.entries.iter().enumerate().filter(|(_, e)| e.kind == gen::ENTRY_FILE) {
-            if left_out(&e.path, e.size) || is_log(&e.path) {
+            if left_out(&e.path, e.size) || is_note(&e.path) {
                 left.insert(i as u32);
             } else if had(e).is_some() {
                 have.insert(i as u32);
@@ -278,7 +278,7 @@ impl Run<'_> {
             for (i, e) in m.entries.iter().enumerate() {
                 let path = name(&e.path);
                 if left.contains(&(i as u32)) {
-                    if is_log(&path) {
+                    if is_note(&path) {
                         continue;
                     }
                     got.left_out.push(Entry { path, size: e.size, mtime: e.mtime, hash: None });

@@ -62,7 +62,7 @@ static void draw(const char *trouble) {
     if (background_state() != BG_UNKNOWN) {
         int on = background_state() == BG_ON;
         printf("Background %s\x1b[K\n", on ? "\x1b[32;1mon\x1b[0m, your computer can back up without NS2Upload being open" : "off, your computer can back up only while this is open");
-        if (background_gave_up()) printf("           \x1b[33;1mIt switched itself off, because it or the console stopped soon after its start.\x1b[0m\x1b[K\n");
+        if (background_gave_up()) printf("           \x1b[33;1mIt switched itself off: it ended badly soon after its start.\x1b[0m\x1b[K\n");
     }
     printf("\x1b[K\nY Pair a device    ");
     if (background_state() != BG_UNKNOWN) printf("- Background %s    ", background_state() == BG_ON ? "off" : "on");

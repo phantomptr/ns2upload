@@ -14,8 +14,6 @@ alignas(16) u8 __nx_exception_stack[0x4000];
 u64 __nx_exception_stack_size = sizeof __nx_exception_stack;
 void __libnx_exception_handler(ThreadExceptionDump *c);
 
-const char *crash_mark;
-
 static char g_text[2048];
 static size_t g_n;
 #define SAY(...) (g_n += (size_t)snprintf(g_text + g_n, g_n < sizeof g_text ? sizeof g_text - g_n : 0, __VA_ARGS__))
@@ -42,11 +40,4 @@ void __libnx_exception_handler(ThreadExceptionDump *c) {
         fsync(fd);
         close(fd);
     }
-    if (!crash_mark) return;
-    /* A plugin: the system would answer its crash with an error screen, and the console would have to restart. */
-    if ((fd = open(crash_mark, O_WRONLY | O_CREAT, 0600)) >= 0) {
-        fsync(fd);
-        close(fd);
-    }
-    svcExitProcess();
 }
