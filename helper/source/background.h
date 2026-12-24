@@ -12,10 +12,12 @@
 #define BG_MANUAL BG_DIR "/flags/manual.flag"
 /* Switched on, and has not yet run well for BG_PROVEN_S: BG_MANUAL is there too, and the plugin removes both. */
 #define BG_TRIAL NS2_STATE_DIR "/background.trial"
-/* There while the plugin is in its first BG_PROVEN_S: found at its start, it means that the last one ended badly soon
- * after its own, perhaps with the whole console. Then the plugin switches itself off. (A crash ends only the plugin:
+/* The first is there while the plugin is in its first BG_PROVEN_S. Found at its start, it means that the last one ended
+ * badly soon after its own, perhaps with the whole console, or only that somebody restarted the console just then: it
+ * runs once more, and the second is there. Found that one too, it switches itself off. (A crash ends only the plugin:
  * tried on a Switch 2. Its crash.c is not called there.) */
 #define BG_GUARD NS2_STATE_DIR "/background.guard"
+#define BG_GUARD_2 NS2_STATE_DIR "/background.guard2"
 /* It did, and nobody has been told yet. */
 #define BG_GAVE_UP NS2_STATE_DIR "/background.off"
 #define BG_PROVEN_S 60

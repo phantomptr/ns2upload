@@ -68,11 +68,12 @@ static int install(void) {
     mkdir(BG_DIR "/flags", 0755);
     if (!put(BG_MANUAL, "", 0) || !put(BG_TRIAL, "", 0)) return 0;
     unlink(BG_GUARD);
+    unlink(BG_GUARD_2);
     unlink(BG_GAVE_UP);
     return put(BG_DIR "/new.tmp", plugin_nso, plugin_nso_size) && (unlink(BG_NSO), rename(BG_DIR "/new.tmp", BG_NSO) == 0);
 }
 static void take_away(void) {
-    static const char *const files[] = {BG_NSO, BG_DIR "/" BG_NAME ".nsp", BG_DIR "/new.tmp", BG_MANUAL, BG_TRIAL, BG_GUARD, BG_GAVE_UP};
+    static const char *const files[] = {BG_NSO, BG_DIR "/" BG_NAME ".nsp", BG_DIR "/new.tmp", BG_MANUAL, BG_TRIAL, BG_GUARD, BG_GUARD_2, BG_GAVE_UP};
     size_t i;
     for (i = 0; i < sizeof files / sizeof *files; i++) unlink(files[i]);
     rmdir(BG_DIR "/flags");

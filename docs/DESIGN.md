@@ -98,7 +98,8 @@ Both are the same node (`helper/source`), with the same port, key and state fold
 What keeps the plugin from being a nuisance (`helper/source/background.h`):
 
 - Switching it on does not make it start with the console yet: it carries kaiHEN's own mark for that (`flags/manual.flag`) and removes it itself after it has run well for a minute.
-- It leaves a guard file for its first minute. Found at its start, that means the last one ended badly soon after its own, perhaps with the whole console: then it switches itself off, and the program says so.
+- It leaves a guard file for its first minute. Found at its start, that means the last one ended badly soon after its own, perhaps with the whole console, or only that somebody restarted the console just then. So it tries once more; after two such starts in a row it switches itself off, and the program says so.
+- When the network is not ready at its start, it tries again every 5 seconds. That is no bad start.
 - 64 MiB of heap out of 193 for all of the system's programs. It needs 7 idle, about 30 in a backup, up to 60 when dozens are cut off within seconds. For that AVA1 gets smaller numbers (`node_start` in `node.c`), and finished transfers are released at once.
 - AVA1 is told how many files may be open. Left to itself it opens files until the console refuses, and for that moment nobody else, like a game, could open any. The program does the same.
 - It closes a save from which nobody has read for 15 s: a game may not start on a save that is held open.
@@ -183,7 +184,7 @@ The backup comes before the app because it is the reason to install it, and the 
 - Copying from one folder of the console to another through AVA1 (`job.copy`) must stay off: the card gives every file the same inode number, which its loop check relies on.
 - AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
 - Restores are uploaded to a new folder under a new job id each time, so an interrupted upload starts over. AVA1 would allow one id that resumes; not changed yet.
-- Sleep, handheld mode, the wired network and the plugin's start together with the console are untested.
+- Handheld mode and the wired network are untested. Sleep and the plugin's start together with the console are tried only on the pretend Switch.
 - While a homebrew program has a file open, the folder at the top of the card that holds it is kept as the copy before (seen: hbmenu and `/config`). The backup after it was closed has it.
 
 ## Open decisions
