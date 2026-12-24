@@ -1,0 +1,198 @@
+#include "node.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <switch.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "ava1_data.h"
+#include "ava1_events.h"
+#include "ava1_gen.h"
+#include "ava1_server.h"
+#include "ava1_store.h"
+#include "ava1_thread.h"
+#include "ava1_wire.h"
+#include "card.h"
+#include "nx_posix.h"
+#include "nx_threads.h"
+#include "policy.h"
+#include "restore.h"
+#include "saves.h"
+
+#define PAIRING_S 120
+
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+static char g_asking[64];
+static uint32_t g_code;
+static u64 g_asked_at;
+static char g_firmware[24];
+static int g_started;
+
+static int may_read(const char *abs, int unsafe_read) {
+    (void)unsafe_read; /* no path is worth an exception yet */
+    return policy_may_read(abs);
+}
+static int same_device(const char *a, const char *b) {
+    (void)a;
+    (void)b;
+    return 1; /* only the SD card is mounted */
+}
+
+static void on_pair_request(const char *peer, uint32_t code) {
+    pthread_mutex_lock(&g_mu);
+    snprintf(g_asking, sizeof g_asking, "%s", *peer ? peer : "A device");
+    g_code = code;
+    g_asked_at = armGetSystemTick();
+    pthread_mutex_unlock(&g_mu);
+    fprintf(stderr, "[node] a device asks to pair\n"); /* never the code: the log can be downloaded */
+}
+static void on_log(const char *msg) { fprintf(stderr, "[node] %s\n", msg); }
+static void on_end(const ava1_end_t *e) {
+    char line[320];
+    ava1_end_format(e, line, sizeof line);
+    fprintf(stderr, "[end] %s\n", line);
+}
+
+#define STR(field, text) (ni.field = (const uint8_t *)(text), ni.field##_len = (uint32_t)strlen(text))
+static int rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out, size_t cap, size_t *out_len) {
+    ava1_node_info_t ni;
+    ava1_w_t w;
+    int rc = ava1_data_rpc(method, body, len, out, cap, out_len);
+    if (rc == -1) rc = card_rpc(method, out, cap, out_len);
+    if (rc == -1) rc = restore_rpc(method, body, len, out, cap, out_len);
+    if (rc == -1) rc = saves_rpc(method, body, len, out, cap, out_len);
+    if (rc != -1) return rc;
+    if (method != AVA1_METHOD_NODE_INFO) return AVA1_ERR_UNKNOWN_METHOD;
+    memset(&ni, 0, sizeof ni);
+    STR(version, NODE_VERSION);
+    STR(platform, "switch2");
+    STR(name, "Switch 2");
+    ni.has_firmware = 1;
+    STR(firmware, g_firmware);
+    ava1_w_init(&w, out, cap);
+    if (ava1_node_info_encode(&ni, &w) != 0) return AVA1_ERR_INTERNAL;
+    *out_len = w.len;
+    return AVA1_STATUS_OK;
+}
+
+static void read_firmware(void) {
+    SetSysFirmwareVersion v;
+    snprintf(g_firmware, sizeof g_firmware, "unknown");
+    if (R_FAILED(setsysInitialize())) return;
+    if (R_SUCCEEDED(setsysGetFirmwareVersion(&v))) snprintf(g_firmware, sizeof g_firmware, "%s", v.display_version);
+    setsysExit();
+}
+
+int node_start(char *why, size_t cap) {
+    ava1_server_cfg_t cfg;
+    ava1_data_cfg_t dc;
+    int rc;
+    mkdir("/config", 0755);
+    mkdir(NS2_STATE_DIR, 0700);
+    mkdir(NS2_STATE_DIR "/jobs", 0700);
+    if ((rc = nx_posix_init(NS2_STATE_DIR)) != 0) {
+        snprintf(why, cap, "The SD card cannot be written: %s", strerror(rc));
+        return -1;
+    }
+    restore_recover();
+    read_firmware();
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.port = NODE_PORT;
+    if (ava1_identity_load_or_create(NS2_STATE_DIR "/identity", &cfg.identity) != 0) {
+        snprintf(why, cap, "Cannot read or make this console's key (%s/identity)", NS2_STATE_DIR);
+        return -1;
+    }
+    snprintf(cfg.name, sizeof cfg.name, "Switch 2");
+    snprintf(cfg.peers_path, sizeof cfg.peers_path, NS2_STATE_DIR "/peers");
+    cfg.ping_every_ms = 2000;
+    cfg.dead_after_ms = 12000;
+    cfg.handshake_ms = 10000;
+    cfg.pairing_window_s = PAIRING_S;
+    cfg.on_pair_request = on_pair_request;
+    cfg.log = on_log;
+    cfg.on_end = on_end;
+    cfg.rpc = rpc;
+
+    memset(&dc, 0, sizeof dc);
+    snprintf(dc.jobs_dir, sizeof dc.jobs_dir, NS2_STATE_DIR "/jobs");
+    dc.may_write = policy_may_write;
+    dc.may_read = may_read;
+    dc.same_device = same_device;
+    dc.workers_start = 2;
+    dc.workers_min = 1;
+    dc.workers_max = 4; /* the filesystem service answers few requests at once */
+    ava1_events_set_path(NS2_STATE_DIR "/events.txt");
+    if ((rc = ava1_data_start(&dc)) != 0) {
+        snprintf(why, cap, "Transfers cannot start: %s", strerror(-rc));
+        return -1;
+    }
+    cfg.data = ava1_data_hooks();
+    cfg.caps = AVA1_CAP_MGMT | AVA1_CAP_DATA_PLANE | AVA1_CAP_JOB_RECOVERY;
+    if ((rc = ava1_server_start(&cfg)) != 0) {
+        ava1_data_stop();
+        snprintf(why, cap, "Cannot listen on port %d: %s", NODE_PORT, strerror(-rc));
+        return -1;
+    }
+    g_started = 1;
+    fprintf(stderr, "[node] NS2Upload helper " NODE_VERSION ", system %s, port %d\n", g_firmware, NODE_PORT);
+    return 0;
+}
+
+static const char *volatile g_step = "";
+const char *node_stop_step(void) { return g_step; }
+
+static void *stop_main(void *arg) {
+    int i;
+    (void)arg;
+    g_step = "no new connections";
+    ava1_server_stop();
+    g_step = "transfers";
+    ava1_data_stop();
+    g_step = "connections";
+    while (ava1_server_conns() > 0 || ava1_server_rpc_inflight() > 0) svcSleepThread(50000000);
+    g_step = "saves";
+    saves_close_all();
+    while (!saves_all_closed()) svcSleepThread(50000000);
+    g_step = "threads";
+    for (i = 0; i < 100 && nx_threads_running() > 0; i++) svcSleepThread(50000000);
+    nx_threads_reap();
+    g_step = NULL;
+    return NULL;
+}
+int node_stop(void) {
+    static pthread_t t;
+    static int asked;
+    if (!g_started) return 1;
+    if (!asked) {
+        asked = 1;
+        if (ava1_thread_start(stop_main, NULL, &t) != 0) return 1;
+    }
+    if (g_step) return 0;
+    pthread_join(t, NULL);
+    g_started = 0;
+    return 1;
+}
+
+void node_open_pairing(void) { ava1_server_open_pairing(PAIRING_S); }
+
+void node_state(node_state_t *out) {
+    ava1_online_t on[4];
+    unsigned opened = saves_opened(); /* first: a device that comes after the look below may open one at once */
+    int n = ava1_server_online(on, 4);
+    memset(out, 0, sizeof *out);
+    out->devices = n;
+    if (n == 0) saves_close_until(opened);
+    restore_devices(n > 0);
+    if (n > 0) snprintf(out->device, sizeof out->device, "%s", on[0].name);
+    out->pairing_open = ava1_server_pairing_open();
+    pthread_mutex_lock(&g_mu);
+    /* A request ends with its device's session or the window: AVA1 gives an unconfirmed one 60 s. */
+    if (g_asking[0] && (n > 0 || !out->pairing_open || armTicksToNs(armGetSystemTick() - g_asked_at) > 60000000000ull))
+        g_asking[0] = 0;
+    memcpy(out->asking, g_asking, sizeof out->asking);
+    out->code = g_code;
+    pthread_mutex_unlock(&g_mu);
+}

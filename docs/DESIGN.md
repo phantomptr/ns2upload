@@ -1,0 +1,182 @@
+# NS2Upload: design
+
+2026-12-23. **Measured** means tried on the Switch 2 (firmware 23.0.1, kaiHEN 20261208.1); anything else is marked as a plan or an inference.
+
+## What it is for
+
+> A time machine for your Switch 2. Open NS2Upload and your saves and your whole homebrew setup are copied to your computer, with older versions kept. When an update or a mod breaks something, put back the version that worked.
+
+It shares its engine and app with PS5Upload and PS4Upload, so one app can look after every console.
+
+### What other kaiHEN homebrew taught us (2026-12-23)
+
+Read: 14 READMEs, some in part, plus the one-line descriptions of about 100 of the 157 GitHub projects that match "kaihen" and of the brewstore catalog. Nothing below was run by us, and the figures are the projects' own.
+
+| Already done well by others | So NS2Upload |
+|---|---|
+| Two-way save sync with a computer: **Hozon** (`<title id>/` folders, asks when both sides changed) | does not sync saves. It keeps **history**, one way, in the same folder layout so both can be used |
+| Save managers on the console: JKSV-NS2, Checkpoint | same |
+| Fast copying: **SW2Transfer** (99 MB/s, web page, FTP, plugin), Kai-MTP (about 200 MiB/s over USB) | does not compete on speed. It offers resume, verification and encryption; most others have a password at best |
+| Mods: **KaiMods** (GameBanana and Nexus, checks each mod against the game) | no mod store. Mods are part of the backup |
+| Updating homebrew: KaiUpdater, brewstore, gh-updater | no store |
+| Agents: Grok-NX-2 and NS2MCP serve MCP from the console | MCP stays in the engine on the computer, behind pairing |
+
+**The gap:** updaters and HEN switchers each roll back their own files. None of those read keeps versions of the whole setup (`/kaihen`, `/config`, `/switch`, mods, saves) away from the SD card. AVA1 makes it cheap: an unchanged folder of 301 files took 0.2 s.
+
+**Ideas to take** (ideas, not code; licenses differ):
+
+| Idea | From |
+|---|---|
+| The plugin in two parts: a tiny loader that kaiHEN starts, and the real program, which can be replaced without a restart | SW2Transfer |
+| A guard file: if the plugin took the console down last time, it is not loaded at the next start | SW2Transfer |
+| The program becomes the plugin's screen when the plugin is running | SW2Transfer |
+| Before a save is overwritten: copy it, leave a "pending" mark, write, read back, and finish or undo at the next start | Hozon |
+| Never treat an empty or missing side as "delete the other"; stop when more than half the files vanish | Hozon |
+| Block the HOME button while a save is being written | Hozon |
+| "Close the game first" as a check, not advice | Hozon |
+| Say on the first screen what the program writes, and what it never touches | KaiMods |
+| A plugin that serves files needs little: 2 MiB of heap when idle | kaihen-ftpd-plugin |
+| Pictures of the screen are possible from a plugin, though refused to our program | Grok-NX-2, OunceDVR |
+
+**To avoid:** no password at all (Grok-NX-2, the FTP servers); replacing kaiHEN's own files (OunceDVR, Chlorine); anything that leaves traces in the system's error log (Chlorine warns of bans).
+
+**Not in it:** installing, dumping or launching games, writing to the internal storage, cheats, a USB mode, a store.
+
+## What homebrew can do here (measured)
+
+`helper/probe` holds the two programs that found this out.
+
+| Question | Answer |
+|---|---|
+| Memory for a homebrew program | 9 GB |
+| SD card | write 119 MiB/s, read about 400 MiB/s; 5 GiB files work (exFAT) |
+| Installed games | listed in 1 ms, all with sizes; some without name and icon, unexplained |
+| Saves | all, of every user, listed; one opened read-only without its game |
+| Captures | listed, on the SD card and internally |
+| Battery, temperature, network kind | yes |
+| A picture of the screen | refused (0x7FECE) |
+| The game that is running | not answered (0x615) while homebrew is in front |
+
+Where the SD card differs from POSIX. Each of these broke or would have broken AVA1's C code:
+
+| | |
+|---|---|
+| Rename onto an existing file or an empty folder | refused |
+| A file open for writing | cannot be opened again, moved or deleted, even by the program that has it open; `stat` fails on it too |
+| Opening a folder (to sync it), `pread`, `pwrite` | do not exist |
+| Names | ignore case; `:` is refused |
+| Setting a file's date | no call for it |
+| Detached threads | not possible: each keeps its place among a program's 296 after it has ended. Used up after some 70 connections; then the next homebrew crashes too (`nx_threads.c`) |
+| Threads waiting in socket calls | at most 16; the next call waits. 20 threads with 14 sessions: 1.3 s |
+
+## Shape
+
+```text
+ page (computer, phone)  ─┐
+ AI agents (MCP)          ├─ HTTP, 19410 ─ engine ─┐
+                                                   ├─ ns2-core ─ AVA1, TCP 9140 ─ helper (C, .nro) ─ SD card
+ ns2 (command line) ───────────────────────────────┘                                              └ saves
+```
+
+- **Helper** (`helper/`, built with ounce-devkit): AVA1's node plus a few calls of its own. State in `/config/ns2upload`.
+- **AVA1** (`third_party/ava1`, pinned to a tag): encryption, pairing with a code on the TV, resume, verification. Unmodified. What the console lacks is supplied at link time by `helper/source/nx_posix.c`, tested on the PC against a model of the card's rules with the power cut at every step.
+- **ns2-core** (`engine/crates/ns2-core`): transfers, backups, putting them back. `ns2` (ns2-cli) and `ns2upload` (ns2-engine) are two faces of it.
+- **Engine** (`ns2upload`): one program that serves its page, backs up each time the helper is opened on the console, and answers MCP at `/mcp`. PS4Upload's app was not ported: it is large and about a PS4, and one page serves computer, phone and Docker alike.
+- **One connection for each computer**: the helper ends the older one when a computer connects again. So whoever works with the console holds a lock file in the state folder and the others wait (`Client::hold`); the engine's idle connection makes room.
+- **The computer connects to the console**, never the other way: a network may not let the console reach the computer.
+
+### A program first, a plugin later
+
+| | Program (`.nro`) | Plugin (`/kaihen/plugins/*.nso`) |
+|---|---|---|
+| Runs | while it is open | from start-up, also during games |
+| If it goes wrong | close it; at worst back to HOME | can hold up kaiHEN's start; needs the SD card taken out to undo |
+| Fits | everything in phases 1 to 3 | backups that need no thought |
+| Others do it | most tools | FTP, file transfer, streaming, Discord status |
+
+The program came first: every feature works in it, and "open it and it catches up" is already useful.
+
+What reading kaiHEN's plugin guide (`libkaihen/PLUGINS.md`, 2026-12-07) settled for the plugin; nothing of it has been run:
+
+- kaiHEN itself starts before the plugins, and a plugin that fails to start stops only the plugins after it. Homebrew can start and stop one plugin while the console runs (`HenPluginAction_Start`), so ours can be tried without leaving it to the next start.
+- It is still a process of the system: a crash may take the console down, and kaiHEN then has to be started again by hand. So it is installed by the person, from the program's screen, and it looks for its guard file before anything else.
+- The program and the plugin share a port, a key and a state folder: the program asks the plugin to close (`pluginServiceAcceptExit`) and starts it again when it ends.
+- It has no screen: pairing and putting back stay in the program.
+- **To measure first:** how much memory a plugin gets (AVA1 wants some 64 MB), what a backup costs a running game, and what sleep does to its connections.
+
+### Saves
+
+Read-only first. The helper mounts one save read-only and shows it to AVA1 as the folder `/.ns2-saves/<id>`, so a backup is an ordinary download. The console numbers each time a game saves (its commit number), so a save that did not change is not even opened. Dates inside a save do not exist.
+
+A game's save can be unreadable while the game runs. Then the backup keeps the copy it had, says so, and tries again next time. A save can also hold folders deeper than the console lets a program open (seen in one that an exploit had written to): those are left out, counted and reported.
+
+Putting one back is described below. It never makes a save the console does not have: start the game once for that.
+
+### The setup
+
+Everything on the SD card except `/Nintendo`, the helper's own folder and copies of games. A list of known folders was tried first and missed things: homebrew also keeps its files at the top of the card (like `/retroarch`). Copies of games have to stay out because people keep them inside the setup. The rule: any file over 256 MiB, and installers and disc images over 16 MiB. Each version records what was left out, and `--without <folder>` leaves out more.
+
+Backing up only reads.
+
+### Putting a version back
+
+`ns2 <address> restore <folder>/<version>/<what>`: a file or folder of the setup, all of it, or one save as a whole. The order makes it safe:
+
+1. Back up what is there now. If that cannot be done completely for this part, stop.
+2. Send only what differs to `/config/ns2upload/restore/new`, where it changes nothing. AVA1 verifies it.
+3. The console shows what, from when, how many files are written and deleted, and waits for X. Two minutes without an answer, or the computer gone, is a No.
+4. The console exchanges the files: all of them or none (`swap.c`). A replaced file is moved aside, not deleted. A mark on the card says that it is going on; found at the next start, it means: undo. For a save, what is replaced is copied to the card first, writing stays within the save's journal, and all of it is read back. HOME is blocked meanwhile.
+5. Back up again and compare with the version asked for.
+
+`/kaihen` can be written this way and no other. Two files are put back only when named: the helper itself, and kaiHEN's log. Files that backups leave out are never touched; where one is in the way, the restore is refused.
+
+If the power goes in the moment `/kaihen` is being exchanged, kaiHEN may not start, and then the helper cannot undo it either: the old files are on the card in `/config/ns2upload/restore/old`. The exchange only moves files, so that moment is short.
+
+### Versions on the computer
+
+One plain folder per version, `2026-12-23 17.05.11/`, with `saves/<user>/<title id>/`, `setup/` and `backup.json` (names, sizes, dates, BLAKE3 of every file). Any file manager opens it; nothing of ours is needed to get a file back.
+
+- An unchanged file is one file on the disk with a name in each version (a hard link; a copy where the drive has none). Files are read-only, because changing one would change it in every version.
+- A version appears under its name only when it is whole. An interrupted one stays in `.unfinished` and goes on from there.
+- No new version when no contents changed; a new date alone is no change.
+- One folder holds one console's backups.
+- **It is not encrypted**, and a setup can contain console keys and passwords of other homebrew. Whoever can read the folder can read those.
+- Nothing is ever deleted yet. Automatic backups (phase 4) will need a rule for that.
+
+## Safety rules
+
+1. Paired devices only. The code is on the TV, never in the log.
+2. No writes to `/Nintendo`, `/kaihen` (except putting a version back, above) or the helper's own folder; no reads of the helper's own folder, except its log. AVA1 asks only about a job's **root**, so any root that *contains* one of these is refused too (`policy.c`; tried on the console). The one exception is reading `/config`: the helper's own folder in it is hidden from the listing (`nx_posix.c`).
+3. Nothing writes to the internal storage but putting a save back, after a button on the console.
+4. A replaced file is either the old one or the new one after a power cut, never neither. **Not yet tried by pulling the power.**
+5. The engine answers only this computer, and only its own page: other names (DNS rebinding) and other pages (`Origin`) are refused. With `--lan` everybody needs the key, this computer too. A restore still needs the button on the console (`guard.rs`).
+6. The helper ends all its threads and connections before it closes: ones left behind crash the next homebrew.
+
+## Phases
+
+Each ends in something usable, tried on the console.
+
+| | What | State |
+|---|---|---|
+| 0 | Helper with AVA1; `ns2 info`, `send`, `get` | **Works** ([results](TESTING.md#helper-on-the-switch-2--2026-12-23)) |
+| 1 | **Time machine**: back up all saves and the homebrew setup, keep versions, show what changed. `ns2 backup`, `ns2 history` | **Works** ([results](TESTING.md#backup-of-the-switch-2--2026-12-23)) |
+| 2 | **Put it back**: files of the setup and saves, with Hozon's safeguards | **Works** ([results](TESTING.md#putting-a-version-back--2026-12-23)) |
+| 3 | Engine with a page for computer and phone, automatic backups while it runs, MCP, Docker | **Works** ([results](TESTING.md#the-engine-and-its-page--2026-12-23)) |
+| 4 | The plugin (loader, core and guard): backups with no one opening anything | next |
+| Any time | For our own homebrew: send, start, read the log | |
+
+The backup comes before the app because it is the reason to install it, and the command line proves it sooner.
+
+## Known gaps
+
+- 7 to 12 MiB/s here, and that is this network, not the helper: with 4 times the receive buffer and 2, 4 or 8 lanes it stays there, and OunceShell's FTP gives the same (9 up, 11 down, 11 with three at once). Others report 33 MB/s over Wi-Fi and 108 wired, so the helper's own ceiling is still unmeasured.
+- 300 small files take about 6 s on first copy; over half of that is syncing them to the card.
+- Files copied to the console get the time of copying, not their own date.
+- Copying from one folder of the console to another through AVA1 (`job.copy`) must stay off: the card gives every file the same inode number, which its loop check relies on.
+- AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
+- Restores are uploaded to a new folder under a new job id each time, so an interrupted upload starts over. AVA1 1.0.24 would allow one id that resumes; not changed yet.
+- Sleep, handheld mode and the wired network are untested.
+
+## Open decisions
+
+1. **AVA1.** Its session advises moving the replace, folder-sync and file-limit hooks into AVA1 itself. That needs approval for Switch work in that repository. Until then the shim here does the job.

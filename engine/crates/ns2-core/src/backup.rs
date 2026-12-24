@@ -1,0 +1,564 @@
+//! `ns2 backup`: every save and the homebrew setup, as a new version beside the older ones.
+//!
+//! Only reads from the console. A file the last version has, with the same size and date, is not sent
+//! again; a save whose commit number is the same is not even opened.
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ava1::gen;
+use ava1::journal::{job_dir, Journal, State};
+use ava1::manifest::Manifest;
+use ava1::packlog::{LoggedGroup, PackOpts};
+use ava1::ranges::{Need, RangeSet};
+use ava1::recv::{download_open, download_run, LocalSink, RecvOptions, Sink};
+use ava1::send::{Progress, SendError};
+use ava1::session::Session;
+use ava1::wire::Message;
+
+use crate::client::{call, read, reason, show, CallError, Client, Skipped, AWAY};
+use crate::ns2_gen::{self, CardList, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
+use crate::versions::{self, changes, intact, left_out, link, place, protect, Change, Entry, Item, Version, RECORD, UNFINISHED};
+use crate::Res;
+
+/// At the top of the card and not the person's: the console's own encrypted folder, and what Windows leaves.
+const NOT_OURS: [&str; 2] = ["Nintendo", "System Volume Information"];
+
+/// How long to wait for a console that is busy with the same download: AVA1 1.0.24 first reads the whole folder
+/// for the run that was cut off, which takes long for a big one.
+const BUSY: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
+
+pub struct Outcome {
+    /// The new version's name; none when nothing changed since the last one.
+    pub made: Option<String>,
+    pub last: Option<String>,
+    pub changes: Vec<Change>,
+    /// Copies of games that were left out: how many, and their bytes.
+    pub left_out: (usize, u64),
+    /// Saves with entries that nobody can read, and how many.
+    pub too_deep: Vec<(String, u32)>,
+    /// What this version does not have, or has only as an older copy.
+    pub problems: Vec<String>,
+}
+
+enum Stop {
+    /// The console went away: worth trying again.
+    Away(String),
+    /// The console will not give this one.
+    Refused(String),
+    Failed(String),
+}
+impl From<SendError> for Stop {
+    fn from(e: SendError) -> Self {
+        match e {
+            SendError::Disconnected(m) => Stop::Away(m),
+            SendError::Refused { status, message } => Stop::Refused(reason(status, message)),
+            e => Stop::Failed(e.to_string()),
+        }
+    }
+}
+impl From<CallError> for Stop {
+    fn from(e: CallError) -> Self {
+        match e {
+            CallError::Away(m) => Stop::Away(m),
+            CallError::Refused(_, m) => Stop::Refused(m),
+        }
+    }
+}
+impl From<io::Error> for Stop {
+    fn from(e: io::Error) -> Self {
+        Stop::Failed(e.to_string())
+    }
+}
+
+/// A `LocalSink` for a download that leaves files out. AVA1 takes a list of files not to send only from a
+/// relay (`transient_relay`), which has them elsewhere; here they are in an earlier version. It then trusts
+/// that list and not its journal, so `resumed` reads the journal of an interrupted download into the list.
+struct Skipping(LocalSink);
+#[rustfmt::skip]
+impl Sink for Skipping {
+    fn transient_relay(&self) -> bool { true }
+    fn prepare(&self, m: &Manifest) -> io::Result<()> { self.0.prepare(m) }
+    fn check(&self, m: &Manifest) -> io::Result<()> { self.0.check(m) }
+    fn write_at(&self, id: u32, off: u64, d: &[u8]) -> io::Result<()> { self.0.write_at(id, off, d) }
+    fn write_whole(&self, id: u32, d: &[u8]) -> io::Result<()> { self.0.write_whole(id, d) }
+    fn write_whole_root(&self, id: u32, r: &[u8; 32], d: &[u8]) -> io::Result<()> { self.0.write_whole_root(id, r, d) }
+    fn sync(&self, ids: &[u32]) -> io::Result<()> { self.0.sync(ids) }
+    fn enable_log(&self, dir: &Path) { self.0.enable_log(dir) }
+    fn sync_batch(&self, s: &[u32], l: &[u32]) -> io::Result<Vec<LoggedGroup>> { self.0.sync_batch(s, l) }
+    fn batch_journaled(&self, g: &[LoggedGroup]) { self.0.batch_journaled(g) }
+    fn unswept(&self) -> usize { self.0.unswept() }
+    fn log_pressure(&self) -> bool { self.0.log_pressure() }
+    fn sweep(&self, force: bool) -> io::Result<Vec<u32>> { self.0.sweep(force) }
+    fn sweep_journaled(&self, ids: &[u32]) { self.0.sweep_journaled(ids) }
+    fn recover_log(&self, st: &State) -> io::Result<Vec<u32>> { self.0.recover_log(st) }
+    fn log_cleanup(&self) { self.0.log_cleanup() }
+    fn missing(&self, done: &BTreeSet<u32>) -> Vec<u32> { self.0.missing(done) }
+    fn read_at(&self, id: u32, off: u64, b: &mut [u8]) -> io::Result<usize> { self.0.read_at(id, off, b) }
+    fn commit(&self, id: u32) -> io::Result<()> { self.0.commit(id) }
+    fn sync_committed(&self, ids: &[u32]) -> io::Result<()> { self.0.sync_committed(ids) }
+    fn finish(&self) -> io::Result<()> { self.0.finish() }
+    fn resume_key(&self) -> Option<(String, bool)> { self.0.resume_key() }
+    fn discard_staged(&self) -> io::Result<()> { self.0.discard_staged() }
+    fn resume_staged(&self, journaled: bool, all_done: bool) { self.0.resume_staged(journaled, all_done) }
+    fn position(&self, d: &BTreeSet<u32>, p: &std::collections::BTreeMap<u32, RangeSet>) -> io::Result<()> { self.0.position(d, p) }
+}
+
+pub(crate) fn remove(p: &Path) -> io::Result<()> {
+    let r = match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
+        Ok(_) => std::fs::remove_file(p),
+        Err(e) => Err(e),
+    };
+    r.or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+}
+fn part(p: &Path) -> PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(".ava-part"); // where a LocalSink builds a new folder or a single file
+    s.into()
+}
+/// What an interrupted download of the same files left in `part`: whole files, and pieces of big ones.
+fn resumed(job: &Path, part: &Path, single: bool, m: &Manifest) -> Need {
+    let mut st = State::default();
+    if let Ok(records) = Journal::read(job) {
+        records.iter().for_each(|r| st.apply(r));
+    }
+    if !st.open.as_ref().is_some_and(|o| o.manifest_hash == m.hash()) {
+        return Need::default();
+    }
+    let there = |id: &u32| {
+        let Some(e) = m.entry(*id) else { return false };
+        let at = if single { part.to_path_buf() } else { part.join(&e.path) };
+        std::fs::symlink_metadata(at).is_ok_and(|md| md.is_file() && (!st.done.contains(id) || md.len() == e.size))
+    };
+    Need {
+        done: st.done.iter().copied().filter(&there).collect(),
+        partial: st.ranges.iter().filter(|(id, _)| !st.done.contains(id) && there(id)).map(|(id, r)| (*id, r.clone())).collect(),
+        held: 0,
+    }
+}
+pub(crate) fn hash(p: &Path) -> io::Result<String> {
+    let mut h = blake3::Hasher::new();
+    h.update_reader(std::fs::File::open(p)?)?;
+    Ok(h.finalize().to_hex().to_string())
+}
+
+struct Got {
+    files: Vec<Entry>,
+    left_out: Vec<Entry>,
+}
+
+/// An earlier copy of an item: where it is, and its record.
+type Earlier = Option<(PathBuf, Item)>;
+
+/// The same item again without asking the console. None: some of it is not there any more.
+fn reuse(prev: &Earlier, dest: &Path) -> io::Result<Option<Vec<Entry>>> {
+    let Some((dir, item)) = prev else { return Ok(None) };
+    if !item.files.iter().all(|f| intact(&place(dir, &f.path), f)) {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(if item.files.first().is_some_and(|f| f.path.is_empty()) { dest.parent().unwrap() } else { dest })?;
+    for f in &item.files {
+        let to = place(dest, &f.path);
+        if f.hash.is_some() {
+            link(&place(dir, &f.path), &to)?;
+        } else {
+            std::fs::create_dir_all(&to)?;
+        }
+    }
+    Ok(Some(item.files.clone()))
+}
+
+struct Run<'a> {
+    client: &'a Client,
+    /// The version being made.
+    work: PathBuf,
+    root: &'a Path,
+    last: Option<&'a Version>,
+    now: Version,
+    /// Items settled by this run; the rest of `now` is from one that was interrupted.
+    settled: HashSet<String>,
+    problems: Vec<String>,
+    progress: Arc<Progress>,
+    skipped: Arc<Skipped>,
+}
+
+impl Run<'_> {
+    /// What to compare an item with: an interrupted run's copy, else the last version's. An interrupted
+    /// run's copy is moved out of the way first, because the new one goes to the same place.
+    fn earlier(&self, id: &str) -> io::Result<Earlier> {
+        let aside = self.work.join(".again");
+        remove(&aside)?;
+        if let Some(i) = self.now.item(id) {
+            let dir = self.work.join(&i.folder);
+            if std::fs::symlink_metadata(&dir).is_ok() {
+                std::fs::rename(&dir, &aside)?;
+                return Ok(Some((aside, i.clone())));
+            }
+        }
+        Ok(self.last.and_then(|v| v.item(id).map(|i| (self.root.join(&v.name).join(&i.folder), i.clone()))))
+    }
+
+    fn settle(&mut self, item: Item) -> io::Result<()> {
+        self.settled.insert(item.id.clone());
+        match self.now.items.iter_mut().find(|i| i.id == item.id) {
+            Some(i) => *i = item,
+            None => self.now.items.push(item),
+        }
+        self.now.save(&self.work)?;
+        remove(&self.work.join(".again"))
+    }
+
+    /// Downloads `src` from the console into `dest`, except what `prev` has.
+    async fn fetch(&self, s: &Session, src: &str, single: bool, dest: &Path, prev: &Earlier) -> Result<Got, Stop> {
+        let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
+        let credit = 32 << 20;
+        // The same id for the same place, so that a download that stopped goes on.
+        let h = blake3::hash(format!("backup {} {src}", ava1::hex::encode(&s.peer_key())).as_bytes());
+        let id: [u8; 16] = h.as_bytes()[..16].try_into().unwrap();
+        // After a run that was cut off, the console may still be ending its job of this id, and is busy until then.
+        let started = Instant::now();
+        let (mut job, m) = loop {
+            let mut job = s.job(id);
+            match download_open(&mut job, src, flags, credit).await {
+                Err(SendError::Refused { status: gen::ERR_BUSY, .. }) if started.elapsed() < BUSY => {}
+                r => break (job, r?),
+            }
+            drop(job);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        let name = |p: &str| if single { String::new() } else { p.to_string() };
+        let old: HashMap<&str, &Entry> = prev.iter().flat_map(|(_, i)| &i.files).map(|f| (f.path.as_str(), f)).collect();
+        let had = |e: &ava1::manifest::Entry| {
+            let (dir, item) = prev.as_ref()?;
+            let f = *old.get(name(&e.path).as_str())?;
+            // Not for a save: it was opened because it changed, and dates in there prove nothing.
+            let same = !item.id.starts_with("save:") && f.hash.is_some() && f.size == e.size && f.mtime == e.mtime && e.mtime != 0;
+            (same && intact(&place(dir, &f.path), f)).then_some(f)
+        };
+        let (mut have, mut left) = (BTreeSet::new(), BTreeSet::new());
+        for (i, e) in m.entries.iter().enumerate().filter(|(_, e)| e.kind == gen::ENTRY_FILE) {
+            if left_out(&e.path, e.size) {
+                left.insert(i as u32);
+            } else if had(e).is_some() {
+                have.insert(i as u32);
+            }
+        }
+        let not_sent = || have.iter().chain(&left).filter_map(|i| m.entry(*i));
+        self.skipped.files.store(not_sent().count() as u64, Relaxed);
+        self.skipped.bytes.store(not_sent().map(|e| e.size).sum(), Relaxed);
+        remove(dest)?; // only ever a leftover: an item in the record was moved aside
+        if let Some(p) = dest.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        let jobs_dir = self.work.join(".jobs");
+        std::fs::create_dir_all(&jobs_dir)?;
+        let job_dir = job_dir(&jobs_dir, &id);
+        let mut need = resumed(&job_dir, &part(dest), single, &m);
+        need.done.extend(have.iter().chain(&left));
+        // Without the pack log a file is on the disk before the journal says so, as `resumed` needs it.
+        let sink = Arc::new(Skipping(LocalSink::new(dest.into(), single).with_log(false, PackOpts::default())));
+        let o = RecvOptions {
+            credit,
+            flags,
+            jobs_dir,
+            ordered: false,
+            progress: self.progress.clone(),
+            cancel: Arc::default(),
+            progress_deadline: None,
+        };
+        download_run(&mut job, m.clone(), Some(need), sink, o).await?;
+        remove(&job_dir)?;
+        tokio::task::block_in_place(|| {
+            let mut got = Got { files: vec![], left_out: vec![] };
+            for (i, e) in m.entries.iter().enumerate() {
+                let path = name(&e.path);
+                if left.contains(&(i as u32)) {
+                    got.left_out.push(Entry { path, size: e.size, mtime: e.mtime, hash: None });
+                    continue;
+                }
+                let at = place(dest, &path);
+                let mut hashed = None;
+                if e.kind == gen::ENTRY_FILE {
+                    let mut kept = old.get(path.as_str()).copied().filter(|f| f.hash.is_some() && f.size == e.size);
+                    if !have.contains(&(i as u32)) {
+                        let h = hash(&at)?;
+                        // A new date and the old contents: share the file all the same.
+                        kept = kept.filter(|f| f.hash.as_ref() == Some(&h));
+                        hashed = Some(h);
+                    }
+                    match (kept, prev) {
+                        (Some(f), Some((dir, _))) if intact(&place(dir, &f.path), f) => {
+                            remove(&at)?;
+                            link(&place(dir, &f.path), &at)?;
+                            hashed = f.hash.clone();
+                        }
+                        _ => protect(&at)?,
+                    }
+                }
+                got.files.push(Entry { path, size: e.size, mtime: e.mtime, hash: hashed });
+            }
+            Ok(got)
+        })
+    }
+
+    /// Everything on the card but `NOT_OURS`: homebrew keeps its things in folders of its own at the top, so
+    /// a list of the known ones would miss some.
+    async fn setup(&mut self, s: &Session) -> Result<(), Stop> {
+        let mut card: CardList = read(&call(s, ns2_gen::METHOD_CARD_LIST, &[]).await?)?;
+        let is = |list: &[String], n: &str| list.iter().any(|x| x.eq_ignore_ascii_case(n));
+        card.entries.retain(|e| !is(&NOT_OURS.map(String::from), &e.name) && !is(&self.now.without, &e.name));
+        card.entries.sort_by(|a, b| a.name.cmp(&b.name));
+        self.now.items.retain(|i| !i.id.starts_with("setup:") || card.entries.iter().any(|e| i.name[1..] == e.name));
+        for e in card.entries {
+            let src = format!("/{}", e.name);
+            let item = Item { id: format!("setup:{src}"), name: src.clone(), folder: format!("setup{src}"), ..Item::default() };
+            if self.settled.contains(&item.id) {
+                continue;
+            }
+            let prev = self.earlier(&item.id)?;
+            let got = self.fetch(s, &src, e.folder == 0, &self.work.join(&item.folder), &prev).await;
+            self.take(item, got, &prev)?;
+        }
+        Ok(())
+    }
+
+    /// Settles an item with what was fetched. One that cannot be read must not cost the others, nor its own
+    /// last copy.
+    fn take(&mut self, mut item: Item, got: Result<Got, Stop>, prev: &Earlier) -> Result<(), Stop> {
+        let why = match got {
+            Ok(g) => {
+                (item.files, item.left_out) = (g.files, g.left_out);
+                return Ok(self.settle(item)?);
+            }
+            Err(Stop::Refused(why)) => why,
+            Err(e) => return Err(e),
+        };
+        let dest = self.work.join(&item.folder);
+        remove(&dest)?;
+        remove(&part(&dest))?;
+        let Some(files) = reuse(prev, &dest)? else {
+            self.problems.push(format!("{} is not in this backup: {why}", item.name));
+            self.now.items.retain(|i| i.id != item.id);
+            self.settled.insert(item.id);
+            return Ok(());
+        };
+        self.problems.push(format!("{} is the copy from before: {why}", item.name));
+        // The commit number of the copy, not of the save: the next backup must try again.
+        let old = prev.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
+        Ok(self.settle(Item { id: item.id, name: item.name, folder: item.folder, files, old_because: Some(why), ..old })?)
+    }
+
+    async fn saves(&mut self, s: &Session) -> Result<(), Stop> {
+        let list: SaveList = read(&call(s, ns2_gen::METHOD_SAVE_LIST, &[]).await?)?;
+        let planned = plan(&list.saves);
+        self.now.items.retain(|i| !i.id.starts_with("save:") || planned.iter().any(|(p, _)| p.id == i.id));
+        for (mut item, save_id) in planned {
+            if self.settled.contains(&item.id) {
+                continue;
+            }
+            let prev = self.earlier(&item.id)?;
+            let dest = self.work.join(&item.folder);
+            let same = item.commit.is_some() && prev.as_ref().is_some_and(|(_, p)| p.commit == item.commit);
+            if same {
+                remove(&dest)?;
+                if let Some(files) = reuse(&prev, &dest)? {
+                    item.files = files;
+                    item.too_deep = prev.as_ref().map_or(0, |(_, p)| p.too_deep);
+                    self.settle(item)?;
+                    continue;
+                }
+                remove(&dest)?;
+            }
+            let body = SaveRef { save_id }.to_bytes().map_err(|e| Stop::Failed(e.to_string()))?;
+            let got = match call(s, ns2_gen::METHOD_SAVE_OPEN, &body).await {
+                Ok(r) => {
+                    let o: SaveOpened = read(&r)?;
+                    let r = self.fetch(s, &o.root, false, &dest, &prev).await;
+                    let c: SaveClosed = read(&call(s, ns2_gen::METHOD_SAVE_CLOSE, &body).await?)?;
+                    item.too_deep = c.too_deep;
+                    r
+                }
+                Err(e) => Err(e.into()),
+            };
+            self.take(item, got, &prev)?;
+        }
+        Ok(())
+    }
+
+    async fn everything(&mut self, s: &Session) -> Result<(), Stop> {
+        self.saves(s).await?; // the part that cannot be downloaded again anywhere
+        self.setup(s).await
+    }
+}
+
+/// A name that every system takes as a folder's.
+fn folder_name(s: &str) -> String {
+    let s: String = s.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    s.trim().trim_matches('.').to_string()
+}
+
+/// Where each save goes: `saves/<user>/<title id>`, the title id's folder as Hozon and emulators have it.
+pub(crate) fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
+    let user = |s: &SaveInfo| match folder_name(&s.user) {
+        _ if s.kind == ns2_gen::SAVE_CONSOLE => "Console".to_string(),
+        n if n.is_empty() => "User".into(),
+        n => n,
+    };
+    let owners: HashSet<(String, [u8; 16])> = saves.iter().map(|s| (user(s).to_lowercase(), s.user_id)).collect();
+    let mut taken = HashSet::new();
+    let mut out: Vec<(Item, u64)> = saves
+        .iter()
+        .map(|s| {
+            let who = ava1::hex::encode(&s.user_id);
+            let mut dir = user(s);
+            if owners.iter().filter(|(n, _)| *n == dir.to_lowercase()).count() > 1 {
+                dir = format!("{dir} {}", &who[..8]); // two users with one name
+            }
+            let mut last = format!("{:016X}", s.title_id);
+            let mut id = format!("save:{}:{who}:{last}", s.kind);
+            if !taken.insert(id.clone()) {
+                last = format!("{last}-{:x}", s.save_id);
+                id = format!("{id}:{:x}", s.save_id);
+            }
+            let title = if s.title.is_empty() { &last } else { &s.title };
+            let item = Item {
+                id,
+                name: format!("{title} ({})", user(s)),
+                folder: format!("saves/{dir}/{last}"),
+                commit: s.commit,
+                saved_at: s.saved_at,
+                ..Item::default()
+            };
+            (item, s.save_id)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.folder.cmp(&b.0.folder));
+    out
+}
+
+/// `without`: what to leave out at the top of the card, from now on; none: as last time.
+pub async fn backup(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
+    let _console = c.hold().await?;
+    make(c, root, without).await
+}
+
+pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
+    std::fs::create_dir_all(root)?;
+    let lock = std::fs::File::create(root.join(".lock"))?;
+    lock.try_lock().map_err(|_| format!("another backup into {} is running", root.display()))?;
+    let s = c.paired().await?;
+    let info = s.node_info().await?;
+    let console = ava1::hex::encode(&s.peer_key());
+    let all = versions::all(root)?;
+    let last = all.last();
+    let work = root.join(UNFINISHED);
+    if last.is_some_and(|v| v.console != console) {
+        return Err(format!("{} holds the backups of another console: choose another folder", root.display()).into());
+    }
+    let mut now = Version::new(console.clone(), info.name, info.firmware.unwrap_or_default());
+    now.without = without.or_else(|| last.map(|v| v.without.clone())).unwrap_or_default();
+    std::fs::create_dir_all(&work)?;
+    match Version::load(&work)? {
+        Some(v) if v.console == console => now.items = v.items,
+        Some(_) => {
+            remove(&work)?;
+            std::fs::create_dir_all(&work)?;
+        }
+        None => {}
+    }
+    let mut run =
+        Run { client: c, work, root, last, now, settled: HashSet::new(), problems: vec![], progress: Arc::default(), skipped: Arc::default() };
+    let shown = show(c, &run.progress, run.skipped.clone());
+    let r = run.until_done(s).await;
+    shown.abort();
+    r?;
+
+    let Run { work, mut now, problems, .. } = run;
+    for hidden in [".again", ".jobs"] {
+        remove(&work.join(hidden))?;
+    }
+    let changes = changes(last, &now);
+    let games = || now.items.iter().flat_map(|i| &i.left_out);
+    let too_deep = now.items.iter().filter(|i| i.too_deep > 0).map(|i| (i.name.clone(), i.too_deep)).collect();
+    let left_out = (games().count(), games().map(|f| f.size).sum());
+    if let (Some(last), true) = (last, changes.is_empty()) {
+        // Remember the new dates and commit numbers, or the same files would be fetched every time.
+        let mut l = last.clone();
+        for i in &mut l.items {
+            if let Some(n) = now.items.iter_mut().find(|n| n.id == i.id) {
+                let folder = std::mem::take(&mut i.folder);
+                *i = Item { folder, ..n.clone() };
+            }
+        }
+        l.without = now.without;
+        l.save(&root.join(&last.name))?;
+        remove(&work)?;
+        return Ok(Outcome { made: None, last: Some(last.name.clone()), changes, left_out, too_deep, problems });
+    }
+    let t = chrono::Local::now();
+    now.made = t.timestamp();
+    now.save(&work)?;
+    let mut name = t.format("%Y-%m-%d %H.%M.%S").to_string();
+    while root.join(&name).exists() {
+        name.push('+');
+    }
+    std::fs::rename(&work, root.join(&name))?;
+    #[cfg(unix)]
+    std::fs::File::open(root)?.sync_all()?;
+    Ok(Outcome { made: Some(name), last: last.map(|v| v.name.clone()), changes, left_out, too_deep, problems })
+}
+
+impl Run<'_> {
+    /// Goes on after the console went away, for as long as something still arrives now and then.
+    async fn until_done(&mut self, first: Session) -> Res<()> {
+        let mut session = Some(first);
+        let (mut best, mut moved) = ((0, 0), Instant::now());
+        loop {
+            let why = match session.take() {
+                Some(s) => {
+                    let r = self.everything(&s).await;
+                    s.close().await;
+                    match r {
+                        Ok(()) => return Ok(()),
+                        Err(Stop::Away(why)) => why,
+                        Err(Stop::Refused(m) | Stop::Failed(m)) => return Err(m.into()),
+                    }
+                }
+                None => match self.client.session().await {
+                    Ok(s) if s.pairing_pending() => return Err("the console no longer knows this computer".into()),
+                    Ok(s) => {
+                        session = Some(s);
+                        continue;
+                    }
+                    Err(e) => e.to_string(),
+                },
+            };
+            let at = (self.settled.len(), self.progress.bytes_durable.load(Relaxed));
+            if at > best {
+                (best, moved) = (at, Instant::now());
+            }
+            if moved.elapsed() > AWAY {
+                return Err(format!("the console did not come back: {why}. Run the same command to go on").into());
+            }
+            self.client.line(format!("Waiting for the console: {why}"));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+}
+
+/// The records of a folder's finished versions, for `ns2 history`.
+pub fn history(root: &Path) -> Res<Vec<Version>> {
+    let all = versions::all(root)?;
+    if all.is_empty() {
+        return Err(format!("no backups in {} (a backup has a {RECORD})", root.display()).into());
+    }
+    Ok(all)
+}
+
+#[cfg(test)]
+#[path = "backup_tests.rs"]
+pub(crate) mod tests;

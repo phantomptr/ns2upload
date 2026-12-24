@@ -1,0 +1,26 @@
+[package]
+name = "ns2-engine"
+description = "ns2upload: NS2Upload's page for a computer or phone, automatic backups, and MCP for agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ns2upload"
+path = "src/main.rs"
+
+[dependencies]
+ns2-core.path = "../ns2-core"
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+futures-util = { version = "0.3", default-features = false }
+getrandom = "0.4"
+open = "5"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+
+[dev-dependencies]
+ns2-core = { path = "../ns2-core", features = ["stand-in"] }
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
