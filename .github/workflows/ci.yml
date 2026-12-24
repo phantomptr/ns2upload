@@ -1,0 +1,36 @@
+name: ci
+# Every change: the tests that need no console, and the console's program. The other systems are built by release.yml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  computer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false, submodules: true }
+      - run: cargo clippy --manifest-path engine/Cargo.toml --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --manifest-path engine/Cargo.toml --workspace --locked
+      - run: make -C helper/tests
+      - name: The generated calls are up to date
+        run: make gen && git diff --exit-code
+      - run: tools/package.sh version
+      - run: python3 tools/notices.py "$RUNNER_TEMP/notices.txt"
+  console:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false, submodules: true }
+      - run: make toolchain helper DOCKER=docker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: console, path: helper/build/ns2upload.nro, if-no-files-found: error, retention-days: 7 }

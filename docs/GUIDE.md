@@ -1,0 +1,87 @@
+# NS2Upload: guide
+
+NS2Upload keeps copies of your Switch 2's saves and homebrew setup on your computer, with older versions. When an update or a mod breaks something, you put back the version that worked.
+
+## What you need
+
+- A Switch 2 running [kaiHEN](https://github.com/ouncebrew/kaihen). Tested with system 23.0.1.
+- A computer with Windows, macOS or Linux in the same network as the console.
+- Room for the backups. Your homebrew counts, games do not.
+
+## Install
+
+**On the console:** copy `ns2upload.nro` into the folder `switch` on the SD card. Open it from the homebrew menu. It shows the console's address.
+
+**On the computer:** unpack the download for your system and start `ns2upload`. The page opens in your browser. Leave the window that comes with it open: closing it ends NS2Upload.
+
+The programs are not signed, so your system may warn you:
+
+- **Windows:** "More info", then "Run anyway". If the firewall asks, allow private networks.
+- **macOS:** try to open it once, then System Settings, Privacy & Security, "Open Anyway". If macOS asks, allow it to find devices in your local network.
+- **Linux:** start it in a terminal: `./ns2upload`
+
+You can check a download against `SHA256SUMS.txt` on the release page.
+
+## The first backup
+
+1. The page asks for the console's address. Enter the one the TV shows, and save.
+2. A code comes up on the TV. Type it on the page. You do this once for each computer. For a second computer, press **Y, Pair a device** on the console first.
+3. The first backup starts by itself, or press **Back up now**. It copies everything and takes some minutes. Later ones take seconds.
+
+Backups go to the folder "NS2Upload backups" in your home folder; you can change that in the settings. They are ordinary files in ordinary folders.
+
+## Back up without thinking about it
+
+While `ns2upload` runs on your computer, it backs up each time you open NS2Upload on the console.
+
+Press **−** on the console to switch on **Background**. Then you don't have to open anything there: a backup is made after you close a game, and at least once a day. It is a kaiHEN plugin and needs a kaiHEN from December 2026 or newer. Press − again to remove it.
+
+Of the automatic backups, all are kept for a week, then one a day, and after two months one a month. Backups you start yourself are always kept.
+
+## Put something back
+
+1. Close the game and open NS2Upload on the console.
+2. On the page, choose the moment, then **Put back** next to a save, a folder or everything.
+3. What is on the console now is backed up first. Then the TV shows what will change. Press **X** to do it, or **B** to leave everything as it is.
+
+Do not switch the console off while it puts files back. If it happens anyway, open NS2Upload again: it undoes the half-finished part.
+
+A save can only go back to a console where that game has a save already. Start the game once if it has none.
+
+## Send files
+
+Use **Send files** on the page. Homebrew programs (`.nro`) belong in `/switch`.
+
+For whole folders use the command line: `ns2 <console's address> send <folder> /switch`. Run `ns2` alone to see everything it can do.
+
+## From your phone
+
+Start `ns2upload --lan` on the computer. It prints a link, and the settings show it as a code to scan. Whoever has the link can use your NS2Upload, so don't share it.
+
+## What is not in a backup
+
+- Games, updates and everything else in the `Nintendo` folder.
+- Copies of games: installers and disc images over 16 MB, and any file over 256 MB. The page lists what was left out.
+- The save of a game that is open. The copy from before stays, and the next backup after you close the game has the new one.
+
+## Keep it private
+
+Backups are not encrypted. They hold your saves, and can hold your console's keys and passwords of other homebrew. Don't share the folder.
+
+NS2Upload talks only to your console. It sends nothing to the internet.
+
+## If something is wrong
+
+| | |
+|---|---|
+| "The console is not there" | Open NS2Upload on the console and compare the address with the one in the settings. Both must be in the same network. |
+| The code is refused | The TV shows a new one after each try. Type that one. |
+| "in use: close the game first" | Close the game, not just HOME. |
+| "Background" is off again | It ended badly twice in a row right after its start, so it switched itself off. Switch it on again; if that repeats, leave it off. |
+| The console does not start properly with Background on | Take out the SD card and delete the folder `kaihen/plugins/ns2upload` on a computer. |
+
+The console's log is `/config/ns2upload/log.txt` on the SD card.
+
+## Remove it
+
+Switch Background off, then delete `switch/ns2upload.nro` and `config/ns2upload` from the SD card. On the computer delete the programs and the folder `.ns2upload` in your home folder. Your backups stay until you delete them.

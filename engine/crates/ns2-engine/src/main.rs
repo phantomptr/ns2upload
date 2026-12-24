@@ -7,8 +7,10 @@ mod mcp;
 mod tests;
 mod web;
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::io::{ErrorKind, IsTerminal, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use app::App;
 use ns2_core::Res;
@@ -29,6 +31,18 @@ fn lan_address() -> Option<IpAddr> {
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
 }
 
+/// NS2Upload already answers there. Its page and its refusals all have its name in them.
+fn running(port: u16) -> bool {
+    let ask = || {
+        let mut s = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_secs(1))?;
+        s.set_read_timeout(Some(Duration::from_secs(1)))?;
+        s.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        let mut answer = vec![];
+        s.take(64 << 10).read_to_end(&mut answer).map(|_| answer)
+    };
+    ask().is_ok_and(|a: Vec<u8>| a.windows(9).any(|w| w == b"NS2Upload"))
+}
+
 async fn run() -> Res<()> {
     let mut args = std::env::args().skip(1);
     let (mut state, mut port, mut lan, mut open) = (None, PORT, false, true);
@@ -43,13 +57,21 @@ async fn run() -> Res<()> {
     }
     let state = match state {
         Some(s) => s,
-        None => PathBuf::from(std::env::home_dir().ok_or("no home folder: use --state")?).join(".ns2upload"),
+        None => std::env::home_dir().ok_or("no home folder: use --state")?.join(".ns2upload"),
+    };
+    // The port before the state: a second NS2Upload must not touch what the first one is working with.
+    let ip = if lan { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
+    let listener = match tokio::net::TcpListener::bind(SocketAddr::from((ip, port))).await {
+        Ok(l) => l,
+        // Started again with a double click: show the first one's page.
+        Err(e) if e.kind() == ErrorKind::AddrInUse && open && !lan && running(port) => {
+            let here = format!("http://localhost:{port}/");
+            println!("NS2Upload is running already: {here}");
+            return Ok(open::that_detached(&here)?);
+        }
+        Err(e) => return Err(format!("port {port}: {e}. Is NS2Upload running already? Else choose another with --port").into()),
     };
     let app = App::new(state, lan)?;
-    let ip = if lan { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from((ip, port)))
-        .await
-        .map_err(|e| format!("port {port}: {e}. Is NS2Upload running already? Else choose another with --port"))?;
     let key = app.key.as_ref().map(|k| format!("?key={k}")).unwrap_or_default();
     let here = format!("http://localhost:{port}/{key}");
     println!("NS2Upload: {here}");
@@ -75,6 +97,11 @@ async fn run() -> Res<()> {
 async fn main() {
     if let Err(e) = run().await {
         eprintln!("{e}");
+        // Started with a double click, the window would be gone before anybody could read it.
+        if cfg!(windows) && std::io::stdin().is_terminal() {
+            eprintln!("Press Enter to close.");
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
         std::process::exit(1);
     }
 }

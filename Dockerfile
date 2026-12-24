@@ -11,5 +11,6 @@ USER ns2
 ENV NS2UPLOAD_BACKUPS=/backups
 VOLUME ["/state", "/backups"]
 EXPOSE 19410
+STOPSIGNAL SIGINT
 # Reachable from the network by nature, so always with the key: `docker logs` shows the link.
 ENTRYPOINT ["ns2upload", "--state", "/state", "--lan", "--no-open"]

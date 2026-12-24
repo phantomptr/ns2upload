@@ -56,7 +56,7 @@ impl JobHost for Card {
                 open.flags |= gen::JF_SINGLE_FILE;
             }
         }
-        first.body = open.to_bytes().unwrap().into();
+        first.body = open.to_bytes().unwrap();
         self.0.accept(link, first, peer);
     }
 }

@@ -1,0 +1,130 @@
+name: release
+# Builds and tests everything a release has, for every system.
+#   By hand (gh workflow run release.yml --ref <branch>): the files are kept with the run for a week, nothing else.
+#   A pull request that changes how this is done: the same.
+#   A tag vX.Y.Z: a DRAFT release with them, which only the project's own people see. Publishing it is done by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/release.yml, tools/package.sh, tools/notices.py, helper/toolchain.Dockerfile, engine/Cargo.lock]
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+  # Without it each program is some 35 MB.
+  CARGO_PROFILE_RELEASE_STRIP: debuginfo
+defaults:
+  run:
+    shell: bash
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - run: tools/package.sh version
+
+  console:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false, submodules: true }
+      - run: make toolchain helper DOCKER=docker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: console, path: helper/build/ns2upload.nro, if-no-files-found: error, retention-days: 7 }
+
+  computer:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04, targets: x86_64-unknown-linux-musl }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, targets: aarch64-unknown-linux-musl }
+          - { name: windows-x64, os: windows-2025, targets: x86_64-pc-windows-msvc, exe: .exe }
+          # One program for both kinds of Mac.
+          - { name: macos, os: macos-15, targets: aarch64-apple-darwin x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      TARGETS: ${{ matrix.targets }}
+      NAME: ${{ matrix.name }}
+      EXE: ${{ matrix.exe }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - run: cargo test --manifest-path engine/Cargo.toml --workspace --locked
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      # Needs nothing installed: no Visual C++ runtime. (musl is that way by itself.)
+      - if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          mkdir -p "out/$NAME"
+          for t in $TARGETS; do
+            rustup target add "$t"
+            cargo build --release --manifest-path engine/Cargo.toml --target "$t" --locked
+          done
+          for p in ns2 ns2upload; do
+            files=(); for t in $TARGETS; do files+=("engine/target/$t/release/$p$EXE"); done
+            if [ "$RUNNER_OS" = macOS ]; then
+              lipo -create "${files[@]}" -output "out/$NAME/$p"
+              codesign --force --sign - "out/$NAME/$p"
+            else
+              cp "${files[0]}" "out/$NAME/$p$EXE"
+            fi
+          done
+          ls -l "out/$NAME"
+      - name: It starts and serves its page
+        run: |
+          "out/$NAME/ns2upload$EXE" --state "$RUNNER_TEMP/state" --no-open &
+          for _ in $(seq 20); do curl -fsS http://localhost:19410/api/state && break; sleep 1; done
+          page=$(curl -fsS http://localhost:19410/)
+          [[ $page == *"<title>NS2Upload</title>"* ]]
+          kill %1
+          said=$("out/$NAME/ns2$EXE" 2>&1 || true) # it ends with an error when it is not told what to do
+          [[ $said == *"usage: ns2"* ]]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: "computer-${{ matrix.name }}", path: out, if-no-files-found: error, retention-days: 7 }
+
+  package:
+    needs: [console, computer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false, submodules: true }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { path: programs, merge-multiple: true }
+      - run: rustup component add rust-docs && tools/package.sh programs release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: release, path: release, if-no-files-found: error, retention-days: 7 }
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: release, path: release }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v v="${TAG#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          gh release create "$TAG" --verify-tag --draft --prerelease --title "NS2Upload ${TAG#v}" --notes-file notes.md release/*

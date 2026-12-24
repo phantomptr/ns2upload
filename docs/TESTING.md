@@ -1,0 +1,182 @@
+# What was tested, and how
+
+Everything here ran on one Switch 2 unless it says "pretend Switch": that is the [console-testbed](https://github.com/phantomptr/console-testbed), which runs the helper's own source on a computer.
+
+## Helper on the Switch 2 — 2026-12-23
+
+Switch 2, firmware 23.0.1, kaiHEN 20261208.1, hbmenu 3.6.1, Wi-Fi. Helper 0.0.1 with AVA1 1.0.23, sent with NetLoader and driven with NS2Bench.
+
+| Test | Result |
+| --- | --- |
+| Pair with the code on the TV; still paired after the helper was closed and sent again | Pass |
+| 300 small files (5.9 MiB) there and back | Identical; 6.8 s there, 0.9 s back |
+| 200 MiB file, client killed after 64 MiB, same command again | Went on from there; identical when read back. About 11 MiB/s |
+| Replace a 30 MiB file with different contents | Identical when read back |
+| Same folder again with 60 of 301 files changed | Only 0.5 MiB sent, 2.1 s; identical |
+| Same folder again, nothing changed | 0.2 s, nothing sent |
+| Read `/config`, `/config/ns2upload/identity`; write `/config/NS2UPLOAD`, `/kaihen` | All refused |
+| HOME menu opened during a 150 MiB transfer | It went on and finished; 9.4 MiB/s |
+| Close with +, then start another program | hbmenu and the next program run normally |
+
+Found and fixed on the way: `stat` fails on a file that is open for writing, so AVA1's journal looked missing and replacing it failed. No user file was damaged; the job was refused. `helper/tests` now models that rule.
+
+Not tested: power cut, console sleep, handheld, wired network. (Files over 4 GiB: tried later the same day, see the engine below.)
+
+PC tests: `make test`. The probes: `make send-probe CONSOLE=... [PROBE=ns2caps]`, results on screen and on TCP 9141. `ns2probe` writes only in `/switch/ns2upload/probe` and removes it; `ns2caps` writes nothing.
+
+## Backup of the Switch 2 — 2026-12-23
+
+Same console and network. `ns2 backup` into a folder on the PC, reading real saves and a real SD card; nothing was written to either but the helper itself and, for one check, a probe that was deleted again.
+
+| Test | Result |
+| --- | --- |
+| All saves of all users | All copied; the empty ones are empty on the console too |
+| The saves against `ns2saves`, a separate program that hashes them with the console's own calls | All files identical |
+| `/config` and `/kaihen` against OunceShell's FTP | All files identical but one, which is a cache file OunceShell had open itself |
+| Client killed after 187 of 975 MiB of `/switch`, same command again | Went on from there; the result is identical to a backup made in one go |
+| The whole card, 2.7 GiB kept (1.6 GiB of it new since the version before) | 172 s, exit 0, nothing missing. Five versions take 2.8 GB |
+| Nothing changed | 15 s; no new version |
+
+Found on the way, all fixed:
+
+- Big files, like copies of games, can lie inside `/switch` and `/kaihen` too. The first design would have copied them all.
+- One save holds folders nested deeper than the console can open, which made the whole save unreadable. Now that one entry is left out and reported.
+- Homebrew also keeps files at the top of the card, which a fixed list of folders missed.
+- AVA1 takes a read error in the middle of a folder for its end. The helper now makes the whole download fail instead (`test_nx_posix.c`).
+
+Not tested: a save changed by really playing, a save held by a running game (both only against the stand-in console in `backup_tests.rs`), a backup folder on a drive without hard links, Windows and macOS.
+
+To repeat the check of the saves: `make send-probe PROBE=ns2saves CONSOLE=...`, then `tools/check_saves.py <address> <backup folder>`.
+
+## Putting a version back — 2026-12-23
+
+Same console. Files: a test folder made for this and the real setup around it. Saves: one that was empty, and is again.
+
+| Test | Result |
+| --- | --- |
+| Test folder of 43 files; one file replaced by a smaller one, two changed, one added; put back | 3 written, 1 deleted, as the console had asked; read back identical to the original |
+| B on the console | Nothing changed, and the computer says so |
+| The whole setup from before the test folder existed | The test folder's 43 files deleted, nothing else touched |
+| A save: 8 files (2 MB, journal 1.5 MB, so several commits) into an empty one | Read back identical to the save they came from |
+| The same save back to empty | Empty |
+| 100 connections, then close | None failed; hbmenu runs normally |
+
+Found on the way, all fixed: the helper used up its threads after about 70 connections, which crashed hbmenu after it was closed (twice here; before backups nobody had made that many); empty folders were not removed, outermost first; kaiHEN's log would have been rolled back.
+
+On the PC, `helper/tests/test_swap.c` cuts the power before every change of a restore (39 for files, 84 for a save), and again while that is undone: always all old files or all new ones.
+
+Not tested: a real power cut, a full card, the console going to sleep in between, `/kaihen` itself.
+
+## The engine and its page — 2026-12-23
+
+| Test | Result |
+| --- | --- |
+| NS2Upload opened on the console with the engine running | Seen within seconds, backed up by itself in 16 s, once for that visit |
+| A file sent from the page, read back with `ns2` while the engine runs | Identical; the two take turns on the console |
+| The whole setup put back from the page, X on the console | That file deleted, nothing else changed |
+| A 4.6 GB file with `ns2`, there and back | Identical; 9.1 MiB/s there, 11.0 back |
+| `--lan` | Page and calls refused without the key (401), the link sets a cookie |
+| Pairing from the page: Y on the console, a wrong code, then the right one | The page asks by itself; the wrong one is refused and a new code comes; paired |
+| Phone size, dark and light | Nothing cut off, no sideways scrolling (in a browser of that size; not on a real phone) |
+| Docker | Image builds in 23 s, answers, runs as an ordinary user; not used with the console yet |
+| Client cut off 14 times in the middle of a backup, then close | Helper goes on, closes normally |
+
+Found on the way: the helper crashed or hung after connections were cut, because the clean-up of finished threads (added the same day) joined ordinary threads twice: the Switch's C library calls a fresh thread attribute "detached". Also fixed: a save could be unmounted while it was being read, and the engine's own two connections kept ending each other.
+
+`cargo test` runs the engine's calls and MCP against a stand-in console (`ns2-core/src/stand_in.rs`).
+
+Not tested: a real phone, Windows and macOS.
+
+AVA1 1.0.24, the same evening: the helper and the engine moved to it together. 14 cut-offs, a backup and a clean close pass without the workaround for its lost wake-up (`pthread_cond_wait` had been limited to a second). The stuck folder update it also fixes was not provoked on the console.
+
+## Pieces of an upload in the wrong place — 2026-12-23
+
+Found by Console-TestBed's pretend Switch, never seen on the console. AVA1 writes each piece of a file through a copy (`dup`) of its descriptor. On the Switch the copies share one position, but `nx_posix.c` picked its lock by descriptor number, so two pieces could be written at each other's place and the upload still said "done". It needs a thread to be put aside between its seek and its write: the pretend Switch does that on purpose, and then 12 of 12 uploads of 100 MB were wrong. Backups were not affected: they read each file through one descriptor. A restore compares everything afterwards.
+
+The lock is now picked by the handle that the copies share.
+
+| Test | Result |
+| --- | --- |
+| `helper/tests/test_nx_posix.c`: four threads, a copy of the descriptor for each piece, a pause after every seek | Failed 3 of 3 before, passes 10 of 10 now |
+| On the console: two 300 MB files there and back | Identical; 9.7 MiB/s there, 11.1 back, as before |
+| `tools/cut_off.py`, 14 rounds, then close with + | Pass |
+| The pretend Switch's 12 disturbed uploads of 100 MB (run by its own session) | 12 wrong before, 12 right now |
+| All 15 of its NS2Upload tests | 14 pass. The changed-folder one can fail by the test's own mistake (it takes `case64` for a leftover of `case6`); its seeds 0 to 5, which cut before every change, all pass |
+
+## A backup started again right after one was stopped — 2026-12-23
+
+Found by the console-testbed's pretend Switch: `ns2 backup` killed and started again within milliseconds sometimes left out its first item and gave no reason.
+
+- Cause: a download of the same place has the same job id. While the console still walks that folder for the killed run, it cannot start a second job of that id, and AVA1 answers BUSY without a message. The client took that for a final no. Now it asks again for up to 60 s (5 s in the runs below; a big folder can take the console longer), and a refusal always has a reason.
+- The helper closed all saves when it saw nobody connected, also one that a device had opened since it looked. Now it closes only those opened before it looked.
+- Pretend Switch, 1200 files in the first folder: 9 of 150 restarts went wrong with the old version, 0 of 150 with the new one. Saves, with a pause added at the critical place in the helper: 7 of 370 backups missed the save with the old helper, 0 of 370 with the new one. All 16 NS2Upload tests pass.
+- PC: a new test gave the same empty reason with the old client and passes with the new one.
+- Switch 2, helper with the fix: `tools/cut_off.py` 14 rounds, 8 backups killed and started again (4 with the old client, 4 with the new), a full backup and closing with + all went well. The failure itself was not seen on the console, not even with the old client.
+- The console-testbed's own loop, which first showed it (35 of 560), gave 0 of 475 with the fix.
+- The page, on the pretend Switch: Stop followed at once by Backup, one to three times in a row. 360 stops hit a running backup; all 187 backups at the end were complete and the same as the console's files and save.
+
+## The plugin — 2026-12-24
+
+Switch 2, system 23.0.1, kaiHEN 20261219.1 on the card (protocol 14), AVA1 1.0.25.
+
+| What | Result |
+|---|---|
+| What a plugin gets (`ns2plug`) | started in 0.2 s; all saves open, network, users, games, clock, random numbers; heap of 32 MiB. It may not ask for resource limits: the kernel ends it for that |
+| Switched on, program closed | the plugin answers a moment later; program opened: it stops in under a second and starts again afterwards |
+| Whole card (about 2.7 GiB) | every folder complete, at up to 12 MiB/s as with the program; unchanged card: 18 s |
+| 57 MiB there and back, 6 times | identical |
+| `tools/cut_off.py`, 20 rounds, then a backup | went well, at most 44 of 64 MiB |
+| Engine running, game closed | backup began 2 s and 19 s later and took about 20 s, both times; the second with the save that the game had just changed |
+| Whole card while a game was open | complete but for that game's save: "in use: close the game first" |
+| That game's title screen and film meanwhile | 56.5 pictures a second over 40 s, one stutter; no difference seen to without. **Not measured while playing** |
+| A plugin made to crash after 15 s | only the plugin was gone; hbmenu went on. Next start: it switched itself off, and the program said so |
+| Restore while only the plugin answers | refused before anything happens; after opening the program: put back and checked |
+| console-testbed | 16 of 16 (the program's code, not the plugin) |
+
+Mistakes found on the way: libnx starts threads on a set of cores that a plugin may not choose; AVA1 kept finished transfers for 10 s and cut-off ones for 10 minutes, with all their memory; a short time for the latter ended transfers of big folders before they began.
+
+Not tried on the console: starting together with it, sleep (both only on the pretend Switch, see below), a game being played, days of running.
+
+### Cut off again and again — 2026-12-24
+
+The console-testbed now runs the plugin as well, and cut off 18 transfers of up to 150 MiB after 0.1 to 0.6 s each. That filled the plugin's memory (63 of 64 MiB), and it could stay full for two minutes.
+
+- A transfer whose connection is gone is now released after a second. Pretend Switch: at most 45 MiB, nothing refused, everything works again after 1 to 3 s (3 runs); all 20 tests pass.
+- `ns2 get` from a console that was busy or out of memory asked for the file a second time as a folder: "File exists", or a folder of that name with the file in it. Now it waits for a busy console, and asks for a folder only when the console says that it is one. A PC test had the wrong result before.
+- Switch 2, 36 backups and downloads cut off like that: 4 were refused meanwhile ("Not enough space": 60 of 64 MiB), a download of 207 MiB right afterwards was complete, and so was a backup. Saves that a cut-off backup had left open were closed.
+
+### A folder with one file, fetched — 2026-12-24
+
+Found by the console-testbed: `ns2 get` of a folder that holds exactly one file made a file with the folder's name. The helper sends whatever is there, however it was asked for, and one file looks the same either way. Now `ns2` also asks for that file *inside* the path, which only a folder has. Backups and sending were never affected.
+
+- The PC's stand-in console was stricter than the real helper and hid it; it behaves like the helper now. The new test has the reported result with the old code.
+- Pretend Switch: 21 of 21. Not repeated on the real Switch 2; only the computer's side changed.
+
+### AVA1 1.0.26 — 2026-12-24
+
+It has settings for programs with little memory, so the plugin no longer changes AVA1's source while building, and nothing opens some 600 files at the start any more to count them.
+
+- Pretend Switch: 21 of 21 (its builder adapted to the script that is gone); many transfers cut off: 43 to 50 of 64 MiB, nothing refused, all well after 2 s.
+- Switch 2, program: `tools/cut_off.py` 14 rounds and a backup. Plugin: 16 rounds, 207 MiB at 11 MiB/s, and the whole card anew in 4 min 42 s with at most 30 of 64 MiB; all complete but `/config`, in which hbmenu had a file open. Folders that take long to read open well although a transfer that was cut off is now released after one second.
+
+### Start and sleep, on the pretend Switch — 2026-12-24
+
+The console-testbed's Switch now starts the plugin with the console, can bring its network up late, and puts the plugin to sleep. How a real Switch 2 behaves there is a guess until it has been tried.
+
+- **Found and fixed:** a console restarted within the plugin's first minute looked like a crash, and Background was off from then on. Now that takes two bad starts in a row.
+- **Found and fixed:** when the network was not ready at its start, the plugin waited forever without trying again. Now it tries every 5 seconds.
+- Both tests fail with the version before and pass now.
+- Sleep with nothing to do, and in the middle of an upload, a download and a backup, with a clock that goes on and one that stands still: it answers after every wake, the same command works, and no save stays open. No change was needed.
+- 24 of 24 tests pass, the five about start and sleep three more times.
+- Switch 2: switched on, program closed, the plugin answered; after a minute it had taken away kaiHEN's mark, so it would start with the console. `tools/cut_off.py` 14 rounds went well, the program took over, and Background was switched off again. **The console was not restarted and not put to sleep.**
+
+## The programs for other systems — 2026-12-24
+
+`release.yml` runs the PC tests on Linux (x64 and arm64), Windows and macOS, builds each program, starts it and asks it for its page.
+
+- **Found and fixed:** on Windows every backup ended with "Access is denied". The record of a version was flushed through a handle opened for reading, which only Windows refuses. Now the tests of backups, putting back and making room pass there as well.
+- **Found and fixed:** starting `ns2upload` a second time removed the files the first one was just sending from the browser. Now it opens the page of the first one.
+- The guide's steps on the pretend Switch, in a browser: address, code, first backup, a file sent, the version before it put back.
+- The console's program built from public downloads, and from the source archive alone: identical to the last byte to the one tried on the Switch 2.
+
+Not tried: the Windows and macOS programs with a real console, or by a person.
