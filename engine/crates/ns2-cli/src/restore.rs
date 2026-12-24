@@ -21,8 +21,9 @@ use crate::push::push;
 use crate::versions::{link, place, Entry, Item, Version};
 use crate::Res;
 
-/// Not replaced along with the folder it is in: an older one may not know how to go on.
-const HELPER: &str = "/switch/ns2upload.nro";
+/// Put back only when named, not along with the folder they are in: an older helper may not know how to go on,
+/// and kaiHEN's log is its diary, not the setup (and open while kaiHEN runs).
+const ONLY_BY_NAME: [&str; 2] = ["/switch/ns2upload.nro", "/kaihen/hen-log.txt"];
 
 pub struct Restored {
     pub what: String,
@@ -158,7 +159,7 @@ fn within(p: &str, top: &str) -> bool {
     p.strip_prefix(&top).is_some_and(|r| r.is_empty() || r.starts_with('/'))
 }
 fn chosen(top: &str, p: &str) -> bool {
-    within(p, top) && (!p.eq_ignore_ascii_case(HELPER) || top.eq_ignore_ascii_case(HELPER))
+    within(p, top) && (top.eq_ignore_ascii_case(p) || !ONLY_BY_NAME.iter().any(|n| p.eq_ignore_ascii_case(n)))
 }
 
 /// Waits until the console has done it, or has not.

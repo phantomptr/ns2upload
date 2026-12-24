@@ -21,6 +21,7 @@ async fn a_folder_is_as_it_was_and_the_rest_is_left_alone() {
     b.put("switch/app/data/a", b"a");
     b.put("switch/ns2upload.nro", b"helper 1");
     b.put("switch/other.nro", b"other 1");
+    b.put("kaihen/hen-log.txt", b"started");
     let one = b.run().await.made.unwrap();
     let was = tree(&sd.join("switch/app"));
 
@@ -30,6 +31,7 @@ async fn a_folder_is_as_it_was_and_the_rest_is_left_alone() {
     b.put("switch/app/new/plugin", b"bad");
     b.put("switch/other.nro", b"other 2");
     b.put("switch/ns2upload.nro", b"helper 2");
+    b.put("kaihen/hen-log.txt", b"started twice");
     // Refused on the console: nothing happens, but the backup of now was made.
     let broken = tree(&sd.join("switch/app"));
     b.console.refuse.store(true, SeqCst);

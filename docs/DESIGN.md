@@ -66,6 +66,7 @@ Where the SD card differs from POSIX. Each of these broke or would have broken A
 | Opening a folder (to sync it), `pread`, `pwrite` | do not exist |
 | Names | ignore case; `:` is refused |
 | Setting a file's date | no call for it |
+| Detached threads | not possible: each keeps its place among a program's 296 after it has ended. Used up after some 70 connections; then the next homebrew crashes too (`nx_threads.c`) |
 | Threads waiting in socket calls | at most 16; the next call waits. 20 threads with 14 sessions: 1.3 s |
 
 ## Shape
@@ -100,13 +101,27 @@ Read-only first. The helper mounts one save read-only and shows it to AVA1 as th
 
 A game's save can be unreadable while the game runs. Then the backup keeps the copy it had, says so, and tries again next time. A save can also hold folders deeper than the console lets a program open (seen in one that an exploit had written to): those are left out, counted and reported.
 
-Restoring comes later and separately, because it is the one feature that can destroy what it protects: it always backs up the current save first, refuses while the game runs, and is confirmed with a button on the console.
+Putting one back is described below. It never makes a save the console does not have: start the game once for that.
 
 ### The setup
 
 Everything on the SD card except `/Nintendo`, the helper's own folder and copies of games. A list of known folders was tried first and missed things: homebrew also keeps its files at the top of the card (like `/retroarch`). Copies of games have to stay out because people keep them inside the setup. The rule: any file over 256 MiB, and installers and disc images over 16 MiB. Each version records what was left out, and `--without <folder>` leaves out more.
 
-Backing up only reads, so the rule against writing to `/kaihen` stays. Putting a version back does write there: it is offered per folder, makes a new version first, and is confirmed on the console.
+Backing up only reads.
+
+### Putting a version back
+
+`ns2 <address> restore <folder>/<version>/<what>`: a file or folder of the setup, all of it, or one save as a whole. The order makes it safe:
+
+1. Back up what is there now. If that cannot be done completely for this part, stop.
+2. Send only what differs to `/config/ns2upload/restore/new`, where it changes nothing. AVA1 verifies it.
+3. The console shows what, from when, how many files are written and deleted, and waits for X. Two minutes without an answer, or the computer gone, is a No.
+4. The console exchanges the files: all of them or none (`swap.c`). A replaced file is moved aside, not deleted. A mark on the card says that it is going on; found at the next start, it means: undo. For a save, what is replaced is copied to the card first, writing stays within the save's journal, and all of it is read back. HOME is blocked meanwhile.
+5. Back up again and compare with the version asked for.
+
+`/kaihen` can be written this way and no other. Two files are put back only when named: the helper itself, and kaiHEN's log. Files that backups leave out are never touched; where one is in the way, the restore is refused.
+
+If the power goes in the moment `/kaihen` is being exchanged, kaiHEN may not start, and then the helper cannot undo it either: the old files are on the card in `/config/ns2upload/restore/old`. The exchange only moves files, so that moment is short.
 
 ### Versions on the computer
 
@@ -122,8 +137,8 @@ One plain folder per version, `2026-12-23 17.05.11/`, with `saves/<user>/<title 
 ## Safety rules
 
 1. Paired devices only. The code is on the TV, never in the log.
-2. No writes to `/Nintendo`, `/kaihen` (until putting a version back exists, above) or the helper's own folder; no reads of the helper's own folder, except its log. AVA1 asks only about a job's **root**, so any root that *contains* one of these is refused too (`policy.c`; tried on the console). The one exception is reading `/config`: the helper's own folder in it is hidden from the listing (`nx_posix.c`).
-3. Nothing writes to the internal storage. Saves are mounted read-only until restore exists.
+2. No writes to `/Nintendo`, `/kaihen` (except putting a version back, above) or the helper's own folder; no reads of the helper's own folder, except its log. AVA1 asks only about a job's **root**, so any root that *contains* one of these is refused too (`policy.c`; tried on the console). The one exception is reading `/config`: the helper's own folder in it is hidden from the listing (`nx_posix.c`).
+3. Nothing writes to the internal storage but putting a save back, after a button on the console.
 4. A replaced file is either the old one or the new one after a power cut, never neither. **Not yet tried by pulling the power.**
 5. The helper ends all its threads and connections before it closes: ones left behind crash the next homebrew.
 
@@ -135,8 +150,8 @@ Each ends in something usable, tried on the console.
 |---|---|---|
 | 0 | Helper with AVA1; `ns2 info`, `send`, `get` | **Works** ([results](TESTING.md#helper-on-the-switch-2--2026-12-23)) |
 | 1 | **Time machine**: back up all saves and the homebrew setup, keep versions, show what changed. `ns2 backup`, `ns2 history` | **Works** ([results](TESTING.md#backup-of-the-switch-2--2026-12-23)) |
-| 2 | **Put it back**: files of the setup first, saves after that, with Hozon's safeguards. Captures | next |
-| 3 | Engine with HTTP and MCP, then the app (from PS4Upload's), then phone and Docker | |
+| 2 | **Put it back**: files of the setup and saves, with Hozon's safeguards | **Works** ([results](TESTING.md#putting-a-version-back--2026-12-23)) |
+| 3 | Engine with HTTP and MCP, then the app (from PS4Upload's), then phone and Docker | next |
 | 4 | The plugin (loader, core and guard): backups with no one opening anything | |
 | Any time | For our own homebrew: send, start, read the log | |
 
@@ -149,7 +164,7 @@ The backup comes before the app because it is the reason to install it, and the 
 - Files copied to the console get the time of copying, not their own date.
 - Copying from one folder of the console to another through AVA1 (`job.copy`) must stay off: the card gives every file the same inode number, which its loop check relies on.
 - AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
-- **Updating a folder can get stuck** (AVA1 bug, also in 1.0.23 on Linux; reproduced by the AVA1 session, no fix scheduled). If the power goes, or a journal write fails, at the moment a changed folder starts to be sent again, every later send of it ends with "the destination is not empty". The folder on the console keeps its old contents, undamaged. Backups go the other way and are not affected; needs a fix in AVA1 before phase 2 puts things back; sending under a new job id may get around it (not tried).
+- **Updating a folder can get stuck** (AVA1 bug, also in 1.0.23 on Linux; reproduced by the AVA1 session, no fix scheduled). If the power goes, or a journal write fails, at the moment a changed folder starts to be sent again, every later send of it ends with "the destination is not empty". The folder on the console keeps its old contents, undamaged. Backups go the other way, and restores are uploaded to a new folder each time, so neither is affected; `ns2 send` is. Fixed on an AVA1 branch meant for 1.0.24.
 - Sleep, handheld mode and the wired network are untested.
 
 ## Open decisions
