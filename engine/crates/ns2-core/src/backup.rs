@@ -27,8 +27,9 @@ use crate::Res;
 /// At the top of the card and not the person's: the console's own encrypted folder, and what Windows leaves.
 const NOT_OURS: [&str; 2] = ["Nintendo", "System Volume Information"];
 
-/// How long to wait for a console that is busy with the same download.
-const BUSY: Duration = Duration::from_secs(5);
+/// How long to wait for a console that is busy with the same download: AVA1 1.0.24 first reads the whole folder
+/// for the run that was cut off, which takes long for a big one.
+const BUSY: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
 
 pub struct Outcome {
     /// The new version's name; none when nothing changed since the last one.
