@@ -15,6 +15,7 @@ use crate::client::{reason, show, Client};
 use crate::push::push;
 use crate::{names, Res};
 
+const CREDIT: u64 = 32 << 20;
 /// How long to wait for a console that is busy: with a download of the same id that was cut off (AVA1 1.0.24 first
 /// reads the whole folder for it), or, in the background, without memory until others have ended.
 const BUSY: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
@@ -31,6 +32,21 @@ pub(crate) async fn open_download(s: &Session, id: [u8; 16], src: &str, flags: u
         drop(job);
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// Whether the console has something to download there.
+async fn opens(s: &Session, path: &str) -> Result<bool, SendError> {
+    match open_download(s, ava1::keys::random_bytes()?, path, 0, 0).await {
+        Ok((job, _)) => {
+            cancel(job).await;
+            Ok(true)
+        }
+        Err(SendError::Refused { status: gen::ERR_PATH, .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+async fn cancel(job: JobLink) {
+    let _ = job.control.send(&gen::JobCancel { job_id: job.job_id, reason: gen::ERR_CANCELLED }).await;
 }
 
 pub struct Sent {
@@ -95,27 +111,30 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
     let shown = show(c, &progress, Arc::default());
     let jobs_dir = c.state.join("receive");
     std::fs::create_dir_all(&jobs_dir)?;
-    // Most are files. A folder asked for as a file is refused as such: then ask for the folder.
-    let mut result = Err(SendError::Cancelled);
-    for (single, flags) in [(true, gen::JF_SINGLE_FILE), (false, 0)] {
+    let result = async {
+        let (mut job, mut m) = open_download(&s, ava1::keys::random_bytes()?, path, gen::JF_SINGLE_FILE, CREDIT).await?;
+        // A lone file and a folder with one file in it look the same. Only in the folder is there something to open.
+        let single = match &m.entries[..] {
+            [e] if e.kind == gen::ENTRY_FILE => !opens(&s, &format!("{}/{}", path.trim_end_matches('/'), e.path)).await?,
+            _ => false,
+        };
+        let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
+        if !single {
+            cancel(job).await;
+            (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, flags, CREDIT).await?;
+        }
         let o = RecvOptions {
-            credit: 32 << 20,
+            credit: CREDIT,
             flags,
-            jobs_dir: jobs_dir.clone(),
+            jobs_dir,
             ordered: false,
             progress: progress.clone(),
             cancel: Arc::default(),
             progress_deadline: None,
         };
-        let sink = Arc::new(LocalSink::new(to.clone(), single));
-        result = match open_download(&s, ava1::keys::random_bytes()?, path, flags, o.credit).await {
-            Ok((mut job, m)) => recv::download_run(&mut job, m, None, sink, o).await,
-            Err(e) => Err(e),
-        };
-        if !matches!(result, Err(SendError::Refused { status: gen::ERR_PROTOCOL, .. })) {
-            break;
-        }
+        recv::download_run(&mut job, m, None, Arc::new(LocalSink::new(to.clone(), single)), o).await
     }
+    .await;
     shown.abort();
     s.close().await;
     let r = result.map_err(|e| match e {
@@ -131,7 +150,7 @@ pub async fn list(c: &Client, path: &str) -> Res<Vec<(String, u64)>> {
     let _console = c.hold().await?;
     let s = c.paired().await?;
     let (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, 0, 0).await?;
-    let _ = job.control.send(&gen::JobCancel { job_id: job.job_id, reason: gen::ERR_CANCELLED }).await;
+    cancel(job).await;
     s.close().await;
     Ok(m.entries.iter().filter(|e| e.kind == gen::ENTRY_FILE).map(|e| (e.path.clone(), e.size)).collect())
 }
@@ -158,5 +177,20 @@ mod tests {
         let why = get(&b.client, "/switch/app/a.nro", &to.join("2")).await.err().unwrap().to_string();
         assert!(why.contains("busy"), "{why}");
         assert!(!to.join("2/a.nro").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_folder_with_one_file_stays_a_folder() {
+        let b = Bench::new("get-one").await;
+        b.put("switch/one file/a.bin", b"a");
+        b.put("switch/empty/a.bin", b"");
+        b.put("switch/same/same", b"same");
+        b.put("switch/deep/y/a.bin", b"deep");
+        b.put("switch/lone", b"lone");
+        let to = b.dir.join("here");
+        for what in ["one file", "empty", "same", "deep", "lone"] {
+            get(&b.client, &format!("/switch/{what}"), &to).await.unwrap();
+        }
+        assert_eq!(crate::backup::tests::tree(&to), crate::backup::tests::tree(&b.dir.join("sd/switch")));
     }
 }

@@ -49,6 +49,13 @@ impl JobHost for Card {
             return;
         }
         assert_eq!(first.ty, JobOpen::TYPE);
+        if open.kind == gen::JOB_DOWNLOAD {
+            // As AVA1's C sender: it looks at what is there and not at how it was asked for.
+            open.flags &= !gen::JF_SINGLE_FILE;
+            if self.0.root.join(&open.root).is_file() {
+                open.flags |= gen::JF_SINGLE_FILE;
+            }
+        }
         first.body = open.to_bytes().unwrap().into();
         self.0.accept(link, first, peer);
     }
