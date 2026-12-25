@@ -1,0 +1,23 @@
+# Updates of what NS2Upload is built with: one pull request a week for each kind, at a quiet hour for the build machines.
+# A new version waits three days first: most hijacked packages are found within hours. Security updates do not wait.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /engine
+    schedule: { interval: weekly, day: monday, time: "10:00" } # UTC
+    cooldown: { default-days: 3 }
+    # Otherwise every merge to main builds every open update again.
+    rebase-strategy: disabled
+    # Moves by hand, together with the third_party/ava1 submodule the console's program is built from.
+    ignore:
+      - dependency-name: ava1
+    groups:
+      engine: { patterns: ["*"] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "10:00" }
+    cooldown: { default-days: 3 }
+    rebase-strategy: disabled
+    groups:
+      actions: { patterns: ["*"] }
