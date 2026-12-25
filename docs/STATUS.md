@@ -4,11 +4,11 @@
 
 ## Before the first release
 
-- [ ] On the console, with somebody beside it: the plugin starting together with the console, and sleep. Both are tried only on the pretend Switch.
+- [x] The plugin starting together with the console, and sleep: tried only on the pretend Switch. The first release goes out without having tried them on a console; its notes say so.
 
 ## Not tried
 
-Playing while a backup runs, days of running, a real power cut, a full SD card, handheld, the wired network, putting `/kaihen` itself back, a real phone. On Windows and macOS only the automatic tests run.
+The plugin's start with the console and sleep on a real console, playing while a backup runs, days of running, a real power cut, a full SD card, handheld, the wired network, putting `/kaihen` itself back, a real phone. On Windows and macOS only the automatic tests run.
 
 ## Ideas for later
 

@@ -14,5 +14,6 @@ Good to know:
 
 - Tested on one Switch 2 with system 23.0.1. You need kaiHEN.
 - The Windows and macOS programs passed the automatic tests, but nobody has used them with a console yet.
-- Not tried yet: a power cut while something is put back, handheld mode, and Background over many days.
+- Background is not tried on a real console for two things: starting together with the console, and going on after sleep. If the console does not start properly with it, delete the folder `kaihen/plugins/ns2upload` from the SD card on a computer.
+- Also not tried yet: playing during a backup, a power cut while something is put back, a full SD card, handheld mode, a wired connection, a real phone, and Background over many days.
 - Backups are not encrypted. They can contain console keys and passwords, so keep the folder private.
