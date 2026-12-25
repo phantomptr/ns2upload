@@ -261,12 +261,17 @@ async fn one_bad_name_costs_only_what_it_belongs_to() {
     let b = Bench::new("names").await;
     b.save(7, "Anna", 1, b"level 1");
     b.put("switch/app.nro", b"works");
-    b.put(&"あ".repeat(83), b"its name is too long with an ending"); // 249 bytes; while it arrives it has 9 more
+    // 249 bytes, and 9 more while it arrives: too long, but not for Windows, which counts characters.
+    let long = "あ".repeat(83);
+    b.put(&long, b"a long name");
     b.console.also.lock().unwrap().push("../../victim".into());
     b.put("../victim", b"x");
     let one = b.run().await;
-    assert_eq!(one.problems.len(), 2, "{:?}", one.problems);
-    assert!(one.problems.iter().any(|p| p.contains("cannot store")) && one.problems.iter().any(|p| p.contains("no name for a file")));
+    let fits = cfg!(windows);
+    assert_eq!(one.problems.len(), if fits { 1 } else { 2 }, "{:?}", one.problems);
+    assert!(one.problems.iter().any(|p| p.contains("no name for a file")));
+    assert_eq!(one.problems.iter().any(|p| p.contains("cannot store")), !fits);
+    assert_eq!(b.at(&one.made, "setup").join(&long).exists(), fits);
     assert_eq!(std::fs::read(b.at(&one.made, &format!("saves/Anna/{KART}/slot/a"))).unwrap(), b"level 1");
     assert!(b.at(&one.made, "setup/switch/app.nro").exists());
     assert!(!b.root().join("victim").exists() && !b.root().join("../victim.ava-part").exists());

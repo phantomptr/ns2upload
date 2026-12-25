@@ -1,5 +1,6 @@
 name: ci
-# Every change: the tests that need no console, and the console's program. The other systems are built by release.yml.
+# Every change: the tests that need no console, on Linux and Windows, and the console's program.
+# The programs for all systems are built by release.yml, which also tests on a Mac: Macs are short.
 on:
   pull_request:
 permissions:
@@ -23,6 +24,13 @@ jobs:
         run: make gen && git diff --exit-code
       - run: tools/package.sh version
       - run: python3 tools/notices.py "$RUNNER_TEMP/notices.txt"
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - run: cargo test --manifest-path engine/Cargo.toml --workspace --locked --no-fail-fast
   console:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

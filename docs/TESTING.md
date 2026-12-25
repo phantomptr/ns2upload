@@ -219,4 +219,6 @@ Not tried on the Switch 2: a real power cut in the middle of a restore.
 - The guide's steps on the pretend Switch, in a browser: address, code, first backup, a file sent, the version before it put back.
 - The console's program built from public downloads, and from the source archive alone: identical to the last byte to the one tried on the Switch 2.
 
+- **2026-12-25, the first build of 0.0.1 stopped on Windows**, before there was a draft; Linux, macOS and the console's program passed. The test `one_bad_name_costs_only_what_it_belongs_to` expected a name of 249 bytes to be too long, but Windows counts characters and can store it: the test was wrong, not the program. It had never run on Windows. `ci.yml` now runs the tests there for every pull request too.
+
 Not tried: the Windows and macOS programs with a real console, or by a person.
