@@ -180,6 +180,15 @@ AVA1 now names files that were written to while they were being copied. NS2Uploa
 - Switch 2, program: 9 backups cut off inside a save of 66 MB, each followed at once by another one: all complete. `tools/cut_off.py` 14 rounds, the whole card anew in 4 min 43 s, complete. A file sent and fetched is the same.
 - Switch 2, plugin: 6 of the same cuts and 14 rounds, then all saves, complete. Background was switched off again.
 
+### AVA1 1.0.28 — 2026-12-24
+
+A block of 1 MiB that arrives damaged (faulty memory, a network card) is now sent again alone, not the whole file. A file that never arrives right no longer goes round for ever: a copy ends and says why, and a backup keeps the copy from before and says so. Only the version changed, no code of ours.
+
+- PC tests and pretend Switch: all pass, 28 of 28 there.
+- Switch 2, program: the whole card twice, both complete and the same in every file; 9 backups cut off around the 66 MB save, each followed at once by a complete one; `tools/cut_off.py` 14 rounds; a file sent and fetched is the same.
+- Switch 2, plugin: 6 of the same cuts, 14 rounds, a file, and the whole card with at most 37 of 64 MiB; the same files again, except `/config`, in which hbmenu had a file open. Background was switched off again.
+- No block arrived damaged here, so sending one again was tried only by AVA1's own tests, not on a console.
+
 ## The programs for other systems — 2026-12-24
 
 `release.yml` runs the PC tests on Linux (x64 and arm64), Windows and macOS, builds each program, starts it and asks it for its page.
