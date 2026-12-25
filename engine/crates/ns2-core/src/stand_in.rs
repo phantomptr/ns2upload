@@ -35,8 +35,9 @@ impl JobHost for Card {
     fn accept(&self, link: JobLink, mut first: Frame, peer: [u8; 32]) {
         let mut open: JobOpen = first.decode().unwrap();
         open.root = open.root.trim_start_matches('/').into();
+        let no = self.1.unreadable.lock().unwrap().contains(&open.root);
         let busy = self.1.busy.try_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok();
-        if busy || open.kind == gen::JOB_DOWNLOAD && !self.0.root.join(&open.root).exists() {
+        if busy || no || open.kind == gen::JOB_DOWNLOAD && !self.0.root.join(&open.root).exists() {
             let ack = JobOpenAck {
                 job_id: open.job_id,
                 status: if busy { gen::ERR_BUSY } else { gen::ERR_PATH },
@@ -79,6 +80,10 @@ pub struct Console {
     pub sent: AtomicU64,
     /// Transfers it will refuse as busy, without a reason, as while it still ends one of the same id.
     pub busy: AtomicU64,
+    /// What is at the top of the card and cannot be read.
+    pub unreadable: Mutex<HashSet<String>>,
+    /// Names it says are at the top of the card besides those that are.
+    pub also: Mutex<Vec<String>>,
 }
 
 pub struct Bench {
@@ -187,9 +192,11 @@ impl Bench {
                 gen::METHOD_NODE_INFO => ok(gen::NodeInfo { name: "Switch 2".into(), ..Default::default() }.to_bytes().unwrap()),
                 ns2_gen::METHOD_CARD_LIST => {
                     let all = std::fs::read_dir(&sd).unwrap().map(|e| e.unwrap());
+                    let also = c.also.lock().unwrap().iter().map(|n| CardEntry { name: n.clone(), folder: 0 }).collect::<Vec<_>>();
                     let entries = all
                         .map(|e| CardEntry { name: e.file_name().into_string().unwrap(), folder: e.path().is_dir().into() })
                         .filter(|e| e.name != ".ns2-saves")
+                        .chain(also)
                         .collect();
                     ok(CardList { entries }.to_bytes().unwrap())
                 }

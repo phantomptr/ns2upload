@@ -191,3 +191,112 @@ async fn a_file_that_changes_while_it_is_copied_is_named_and_copied_again() {
     assert!(b.run().await.made.is_none());
     assert!(b.sent() < 100_000, "a good copy is not made again");
 }
+
+const SECOND: Duration = Duration::from_millis(1100); // versions are named in seconds
+/// A backup whose program is closed after the console has sent so much.
+async fn close_after(b: &Bench, bytes: u64) {
+    b.sent();
+    let enough = async {
+        while b.console.sent.load(SeqCst) < bytes {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let root = b.root();
+    tokio::select! {
+        r = backup(&b.client, &root, None) => panic!("it ended too soon: {:?}", r.map(|o| o.made)),
+        () = enough => {}
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_that_was_cut_off_is_read_anew() {
+    let b = Bench::new("cut-save").await;
+    let save = |level: u8| {
+        b.save(7, "Anna", level.into(), &[level]);
+        for i in 0..60 {
+            b.put(&format!(".ns2-saves/0000000000000007/slot/f{i}"), &noise(2 << 20, i ^ level));
+        }
+        // The console gives no dates for what is in a save.
+        for f in std::fs::read_dir(b.dir.join("sd/.ns2-saves/0000000000000007/slot")).unwrap() {
+            let f = std::fs::File::options().write(true).open(f.unwrap().path()).unwrap();
+            f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+        }
+    };
+    save(1);
+    close_after(&b, 60 << 20).await;
+    // The game saves again: the same names and sizes, and a save has no dates.
+    save(100);
+    let one = b.run().await;
+    let here = tree(&b.at(&one.made, &format!("saves/Anna/{KART}")));
+    let there = tree(&b.dir.join("sd/.ns2-saves/0000000000000007"));
+    let old = here.iter().filter(|(p, data)| there[*p] != **data).count();
+    assert_eq!((here.len(), old), (61, 0), "files from before the game saved");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_big_file_in_a_save_is_part_of_it() {
+    let b = Bench::new("big-save").await;
+    b.save(7, "Anna", 1, b"level 1");
+    std::fs::File::create(b.dir.join("sd/.ns2-saves/0000000000000007/world.iso")).unwrap().set_len(20 << 20).unwrap();
+    let one = b.run().await;
+    assert_eq!(std::fs::metadata(b.at(&one.made, &format!("saves/Anna/{KART}/world.iso"))).unwrap().len(), 20 << 20);
+    assert_eq!(one.left_out, (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_that_was_asked_for_stays() {
+    let b = Bench::new("asked").await;
+    b.save(7, "Anna", 1, b"level 1");
+    let unasked = |v: usize| history(&b.root()).unwrap()[v].unasked;
+    backup_unasked(&b.client, &b.root()).await.unwrap();
+    assert!(unasked(0));
+    // Nothing changed: the backup that was asked for is the one there is.
+    assert!(b.run().await.made.is_none() && !unasked(0));
+    backup_unasked(&b.client, &b.root()).await.unwrap();
+    assert!(!unasked(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_bad_name_costs_only_what_it_belongs_to() {
+    let b = Bench::new("names").await;
+    b.save(7, "Anna", 1, b"level 1");
+    b.put("switch/app.nro", b"works");
+    b.put(&"あ".repeat(83), b"its name is too long with an ending"); // 249 bytes; while it arrives it has 9 more
+    b.console.also.lock().unwrap().push("../../victim".into());
+    b.put("../victim", b"x");
+    let one = b.run().await;
+    assert_eq!(one.problems.len(), 2, "{:?}", one.problems);
+    assert!(one.problems.iter().any(|p| p.contains("cannot store")) && one.problems.iter().any(|p| p.contains("no name for a file")));
+    assert_eq!(std::fs::read(b.at(&one.made, &format!("saves/Anna/{KART}/slot/a"))).unwrap(), b"level 1");
+    assert!(b.at(&one.made, "setup/switch/app.nro").exists());
+    assert!(!b.root().join("victim").exists() && !b.root().join("../victim.ava-part").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_stays_of_what_is_left_out_after_all() {
+    let b = Bench::new("leftovers").await;
+    b.put("config/x", b"y");
+    for i in 0..60 {
+        b.put(&format!("roms/{i}"), &noise(1 << 20, i));
+    }
+    close_after(&b, 40 << 20).await;
+    assert!(b.root().join(UNFINISHED).join("setup/roms.ava-part").exists(), "it stopped in the middle of it");
+    let one = b.without(Some(vec!["roms".into()])).await;
+    let names: Vec<_> = std::fs::read_dir(b.at(&one.made, "setup")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(names, ["config"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_record_does_not_cost_the_other_versions() {
+    let b = Bench::new("damaged").await;
+    b.put("switch/app", b"one");
+    let one = b.run().await;
+    std::thread::sleep(SECOND);
+    b.put("switch/app", b"two");
+    let two = b.run().await;
+    std::fs::write(b.at(&two.made, RECORD), b"{ \"format\": 1,").unwrap();
+    assert_eq!(history(&b.root()).unwrap().iter().map(|v| v.name.clone()).collect::<Vec<_>>(), [one.made.unwrap()]);
+    std::thread::sleep(SECOND);
+    let three = b.run().await;
+    assert!(three.made.is_some() && three.problems[0].contains(two.made.as_ref().unwrap()), "{:?}", three.problems);
+}

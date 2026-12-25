@@ -153,7 +153,7 @@ async fn run() -> Res<()> {
         args.remove(0);
         PathBuf::from(args.remove(0))
     } else {
-        PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set: use --state")?).join(".ns2upload")
+        std::env::home_dir().ok_or("there is no home folder: use --state")?.join(".ns2upload")
     };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
