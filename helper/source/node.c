@@ -52,7 +52,7 @@ static void on_pair_request(const char *peer, uint32_t code) {
     pthread_mutex_unlock(&g_mu);
     fprintf(stderr, "[node] a device asks to pair\n"); /* never the code: the log can be downloaded */
 }
-static void on_log(const char *msg) { fprintf(stderr, "[node] %s\n", msg); }
+static void on_log(const char *msg) { fprintf(stderr, "[ava1] %s\n", msg); }
 static void on_end(const ava1_end_t *e) {
     char line[320];
     ava1_end_format(e, line, sizeof line);

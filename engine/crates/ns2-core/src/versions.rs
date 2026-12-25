@@ -303,7 +303,7 @@ pub fn by_item(all: &[Change]) -> Vec<(String, String)> {
     }
     let line = |i: &Change| match (&i.path, i.how) {
         (None, How::New) => "new".to_string(),
-        (None, _) => "no longer on the console".into(),
+        (None, _) => "no longer in the backup".into(),
         _ => {
             let of = |how| all.iter().filter(|c| c.id == i.id && c.how == how).count();
             let parts = [(How::New, "new"), (How::Changed, "changed"), (How::Gone, "gone")];

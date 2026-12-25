@@ -189,6 +189,27 @@ A block of 1 MiB that arrives damaged (faulty memory, a network card) is now sen
 - Switch 2, plugin: 6 of the same cuts, 14 rounds, a file, and the whole card with at most 37 of 64 MiB; the same files again, except `/config`, in which hbmenu had a file open. Background was switched off again.
 - No block arrived damaged here, so sending one again was tried only by AVA1's own tests, not on a console.
 
+### An audit of everything — 2026-12-24
+
+Two reviewers who had not written the code read all of it, and the page was tried by hand. All of what they found is fixed. The worst:
+
+- A backup that was stopped inside a save, and went on after the game had saved again, could mix old and new files in that save. (In the test 29 of 61 files were old.)
+- A good save in an older version could not be put back after a backup had run while its game was open.
+- "All of it" deleted folders that the chosen version had not been able to read. Now it says so and changes nothing.
+- When a restore was cut off by a power loss and the game was played before NS2Upload was opened again, undoing it removed what was played. Now that save stays as it is.
+- "Back up now" with nothing changed left the last version marked as automatic, so it could be removed later.
+- A second computer could not pair while the first one was connected, and its backups were refused.
+- A backup folder on a drive that is not connected looked like an empty one, and a new backup began there.
+- Windows: `ns2` did not start without HOME; backups to FAT32 and exFAT drives would have got stuck (read in the code, not tried).
+
+Checks:
+
+- PC tests: 35, 12 of them new. Nine of the new ones fail with the code before, the others test new functions. The exchange of files on the console: 132 power cuts, 27 more with a change made after the cut, and saves with too little room for old and new files together.
+- Pretend Switch: 30 of 30, two of them new (a second computer; a game played after a cut-off restore). Both fail with the code before.
+- Switch 2: a whole backup; a folder put back; a save filled, changed (files replaced and one removed) and emptied again, each read back and compared; the code for a second computer while the first one is connected; `tools/cut_off.py` 14 rounds with the program and 14 with the plugin, which needed at most 27 of 64 MiB; Background switched off again.
+
+Not tried on the Switch 2: a real power cut in the middle of a restore.
+
 ## The programs for other systems — 2026-12-24
 
 `release.yml` runs the PC tests on Linux (x64 and arm64), Windows and macOS, builds each program, starts it and asks it for its page.

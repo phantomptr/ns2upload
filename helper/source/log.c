@@ -28,9 +28,11 @@ static ssize_t log_write(struct _reent *r, void *fd, const char *p, size_t n) {
         if (g_npending < sizeof g_pending) g_pending[g_npending++] = p[i];
         else g_lost++;
         if (p[i] == '\n') {
-            /* The library's own lines are for the log file: on the screen they say nothing to a person. */
-            int own = !strncmp(g_line[g_at], "[ava1]", 6) || !strncmp(g_line[g_at], "[end]", 5);
-            if (!own) g_at = (g_at + 1) % NODE_LOG_LINES;
+            /* These are for the log file: on the screen they say nothing to a person. */
+            static const char *const quiet[] = {"[ava1]", "[end]", "[node]", "[restore]"};
+            size_t k, n = sizeof quiet / sizeof *quiet;
+            for (k = 0; k < n && strncmp(g_line[g_at], quiet[k], strlen(quiet[k])); k++) {}
+            if (k == n) g_at = (g_at + 1) % NODE_LOG_LINES;
             g_col = 0;
             g_line[g_at][0] = 0;
         } else if (g_col + 1 < NODE_LOG_COLS) {
