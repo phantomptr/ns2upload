@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in NS2Upload isn't working
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never attach a backup or anything from it.** Backups hold your saves and can hold your console's keys and passwords.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: With the message exactly as shown, on the page or on the TV.
+      placeholder: "When I ..., I expected ..., but ..."
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to make it happen again
+      placeholder: "1. ...\n2. ...\n3. ..."
+  - type: input
+    id: version
+    attributes:
+      label: NS2Upload version
+      placeholder: "e.g. 0.0.1"
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Switch 2 system and kaiHEN version
+      placeholder: "e.g. 23.0.1, kaiHEN 20261219.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: computer
+    attributes:
+      label: ns2upload runs on
+      options: [Windows, macOS, Linux, Docker]
+    validations:
+      required: true
+  - type: dropdown
+    id: background
+    attributes:
+      label: Was Background on?
+      options: ["Yes", "No", "Don't know"]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines or screenshots (optional)
+      description: "The console's log is `/config/ns2upload/log.txt` on the SD card. It can name your games, folders and computers: read it before you paste from it."

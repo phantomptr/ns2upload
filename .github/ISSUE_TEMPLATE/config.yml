@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and help
+    url: https://discord.gg/fzK3xddtrM
+    about: Ask on the UndefinedLab Discord.
+  - name: Guide
+    url: https://github.com/phantomptr/ns2upload/blob/main/docs/GUIDE.md
+    about: How to install and use it, and what to do when something is wrong.

@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea or improvement for NS2Upload
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: What you're trying to get done, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How would you like it to work?
+      description: What you'd press and what you'd see.

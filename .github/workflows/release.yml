@@ -1,6 +1,6 @@
 name: release
-# Builds and tests everything a release has, for every system. Not for every change: while the repository is private,
-# its build time is paid for, and a Mac's most of all.
+# Builds and tests everything a release has, for every system. Not for every change: it uses
+# many machines, and Macs are short.
 #   By hand (gh workflow run release.yml --ref <branch>): the files are kept with the run for a week, nothing else.
 #   A tag vX.Y.Z: a DRAFT release with them, which only the project's own people see. Publishing it is done by hand.
 on:
