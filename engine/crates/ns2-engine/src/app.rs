@@ -288,7 +288,11 @@ impl App {
             if temporary && r.is_ok() {
                 let _ = std::fs::remove_file(&src);
             }
-            r.map(|r| format!("{} is on the console", r.dest))
+            let r = r?;
+            Ok(match r.warning() {
+                Some(w) => format!("{} is on the console. {w}", r.dest),
+                None => format!("{} is on the console", r.dest),
+            })
         });
         if temporary && r.is_err() {
             let _ = std::fs::remove_file(on_busy);

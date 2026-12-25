@@ -103,6 +103,7 @@ What keeps the plugin from being a nuisance (`helper/source/background.h`):
 - 64 MiB of heap out of 193 for all of the system's programs. It needs 7 idle, about 30 in a backup, up to 60 when dozens are cut off within seconds. For that AVA1 gets smaller numbers (`node_start` in `node.c`), and finished transfers are released at once.
 - AVA1 is told how many files may be open. Left to itself it opens files until the console refuses, and for that moment nobody else, like a game, could open any. The program does the same.
 - It closes a save from which nobody has read for 15 s: a game may not start on a save that is held open.
+- A transfer that was cut off is let go after a second, in the program too: the console opens no save twice, so the next backup would go without it.
 
 kaiHEN's plugin guide is `third_party/kaihen/libkaihen/PLUGINS.md`. A plugin needs a kaiHEN that can start and stop plugins (6 December 2026); with an older one the program works as before and does not offer it.
 

@@ -92,6 +92,38 @@ impl Drop for Bench {
     }
 }
 
+/// Writes to a file again and again, until it is dropped. Its date stays the same in whole seconds, as a manifest has it.
+pub struct Restless(Arc<std::sync::atomic::AtomicBool>, Option<std::thread::JoinHandle<()>>);
+impl Restless {
+    pub fn new(file: PathBuf) -> Self {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = stop.clone();
+        let f = std::fs::File::options().write(true).open(file).unwrap();
+        let mut n = 0u32;
+        let mut write = move || {
+            n += 1;
+            std::io::Seek::rewind(&mut &f).unwrap();
+            std::io::Write::write_all(&mut &f, &n.to_le_bytes()).unwrap();
+            // Windows counts in steps of 100 ns.
+            f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, n * 100)).unwrap();
+        };
+        write();
+        let writer = std::thread::spawn(move || {
+            while !stopped.load(SeqCst) {
+                write();
+                std::thread::sleep(std::time::Duration::from_micros(100));
+            }
+        });
+        Self(stop, Some(writer))
+    }
+}
+impl Drop for Restless {
+    fn drop(&mut self) {
+        self.0.store(true, SeqCst);
+        let _ = self.1.take().unwrap().join();
+    }
+}
+
 /// What helper/source/swap.c does with a plan, without its care.
 fn exchange(sd: &Path, plan: &str, c: &Console) {
     let mut top = sd.to_path_buf();

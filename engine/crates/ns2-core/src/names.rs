@@ -26,6 +26,13 @@ pub fn clash<'a>(paths: impl Iterator<Item = &'a str>) -> Option<(&'a str, &'a s
     None
 }
 
+/// A list for a message: the first few, and how many more.
+pub fn some(all: &[String]) -> String {
+    let more = all.len().saturating_sub(5);
+    let first = all[..all.len() - more].join(", ");
+    if more > 0 { format!("{first} and {more} more") } else { first }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,5 +51,12 @@ mod tests {
     fn names_that_are_one_file_on_the_card() {
         assert_eq!(clash(["a/B.txt", "c", "A/b.TXT"].into_iter()), Some(("a/B.txt", "A/b.TXT")));
         assert_eq!(clash(["a", "a/b", "ab"].into_iter()), None);
+    }
+
+    #[test]
+    fn a_long_list_is_cut_short() {
+        let all: Vec<String> = (1..=7).map(|n| n.to_string()).collect();
+        assert_eq!(some(&all[..5]), "1, 2, 3, 4, 5");
+        assert_eq!(some(&all), "1, 2, 3, 4, 5 and 2 more");
     }
 }

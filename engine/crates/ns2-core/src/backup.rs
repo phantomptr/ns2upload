@@ -23,7 +23,7 @@ use crate::client::{call, read, reason, show, CallError, Client, Skipped, AWAY};
 use crate::ns2_gen::{self, CardList, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
 use crate::transfer::open_download;
 use crate::versions::{self, changes, intact, left_out, link, place, protect, Change, Entry, Item, Version, RECORD, UNFINISHED};
-use crate::Res;
+use crate::{names, Res};
 
 /// At the top of the card and not the person's: the console's own encrypted folder, and what Windows leaves.
 const NOT_OURS: [&str; 2] = ["Nintendo", "System Volume Information"];
@@ -146,6 +146,8 @@ pub(crate) fn hash(p: &Path) -> io::Result<String> {
 struct Got {
     files: Vec<Entry>,
     left_out: Vec<Entry>,
+    /// Written to while they were read: the copies may be part old, part new.
+    mixed: Vec<String>,
 }
 
 /// An earlier copy of an item: where it is, and its record.
@@ -260,8 +262,9 @@ impl Run<'_> {
         };
         download_run(&mut job, m.clone(), Some(need), sink, o).await?;
         remove(&job_dir)?;
+        let changed = std::mem::take(&mut *self.progress.changed_files.lock().unwrap());
         tokio::task::block_in_place(|| {
-            let mut got = Got { files: vec![], left_out: vec![] };
+            let mut got = Got { files: vec![], left_out: vec![], mixed: vec![] };
             for (i, e) in m.entries.iter().enumerate() {
                 let path = name(&e.path);
                 if left.contains(&(i as u32)) {
@@ -272,7 +275,11 @@ impl Run<'_> {
                     continue;
                 }
                 let at = place(dest, &path);
-                let mut hashed = None;
+                let (mut hashed, mut mtime) = (None, e.mtime);
+                if changed.contains(&e.path) && !have.contains(&(i as u32)) {
+                    mtime = 0; // no date is the same as this one: the next backup copies it again
+                    got.mixed.push(e.path.clone());
+                }
                 if e.kind == gen::ENTRY_FILE {
                     let mut kept = old.get(path.as_str()).copied().filter(|f| f.hash.is_some() && f.size == e.size);
                     if !have.contains(&(i as u32)) {
@@ -290,7 +297,7 @@ impl Run<'_> {
                         _ => protect(&at)?,
                     }
                 }
-                got.files.push(Entry { path, size: e.size, mtime: e.mtime, hash: hashed });
+                got.files.push(Entry { path, size: e.size, mtime, hash: hashed });
             }
             Ok(got)
         })
@@ -328,6 +335,11 @@ impl Run<'_> {
         let why = match got {
             Ok(g) => {
                 (item.files, item.left_out) = (g.files, g.left_out);
+                if !g.mixed.is_empty() {
+                    item.commit = None; // the next backup opens the save again
+                    let names = names::some(&g.mixed);
+                    self.problems.push(format!("{} is copied, but these files changed meanwhile and may be part old, part new: {names}", item.name));
+                }
                 return Ok(self.settle(item)?);
             }
             Err(Stop::Refused(why)) => why,
