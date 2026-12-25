@@ -117,12 +117,46 @@ async fn sends_a_file_from_the_browser() {
     let s = e.until("sent", |s| s["job"]["running"] == false && s["job"]["id"] == 1).await;
     assert_eq!(s["job"]["result"], "/switch/new.nro is on the console", "{s}");
     assert_eq!(std::fs::read(e.bench.dir.join("sd/switch/new.nro")).unwrap(), b"a program");
-    assert_eq!(std::fs::read_dir(e.app.incoming()).unwrap().count(), 0, "nothing of it stays here");
+    let waiting = || std::fs::read_dir(e.bench.client.state.join("incoming")).unwrap().count();
+    assert_eq!(waiting(), 0, "nothing of it stays here");
+    // Nor when it could not be sent.
+    let r = Request::post("/api/send?to=switch&name=other.nro").header(header::HOST, "localhost:1");
+    assert_eq!(e.ask(r.body(Body::from("a program")).unwrap()).await.0, 200);
+    let s = e.until("refused", |s| s["job"]["running"] == false && s["job"]["id"] == 2).await;
+    assert!(s["job"]["error"].as_str().unwrap().contains("starts with /"), "{s}");
+    assert_eq!(waiting(), 0);
     for name in ["..%2Fx", ".hidden", "a:b", ""] {
         assert_eq!(e.ask(send(name)).await.0, 400, "{name}");
     }
     let foreign = Request::post("/api/backup").header(header::HOST, "localhost:1").header(header::ORIGIN, "http://evil.example");
     assert_eq!(e.ask(foreign.body(Body::empty()).unwrap()).await.0, StatusCode::FORBIDDEN.as_u16());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_that_is_not_connected_is_not_an_empty_folder() {
+    let e = Engine::new("engine-drive").await;
+    e.settings(false).await;
+    assert_eq!(e.get("/api/versions").await, json!([]), "a folder that was never used is empty");
+    let done = |id: u64| move |s: &Value| s["job"]["running"] == false && s["job"]["id"] == id;
+    e.post("/api/backup", json!({})).await;
+    assert_eq!(e.until("backed up", done(1)).await["job"]["error"], json!(null));
+    let (here, away) = (e.bench.root(), e.bench.dir.join("away"));
+    std::fs::rename(&here, &away).unwrap();
+    for mount_point in [false, true] {
+        if mount_point {
+            std::fs::create_dir(&here).unwrap(); // where a drive is to be, there is an empty folder without it
+        }
+        let r = Request::get("/api/versions").header(header::HOST, "localhost:1").body(Body::empty()).unwrap();
+        let (status, why) = e.ask(r).await;
+        assert!(status == 400 && why["error"].as_str().unwrap().contains("connect it"), "{why}");
+        e.post("/api/backup", json!({})).await;
+        let s = e.until("refused", done(2 + u64::from(mount_point))).await;
+        assert!(s["job"]["error"].as_str().unwrap().contains("connect it"), "{s}");
+    }
+    assert_eq!(std::fs::read_dir(&here).unwrap().count(), 0, "nothing was begun there");
+    std::fs::remove_dir(&here).unwrap();
+    std::fs::rename(&away, &here).unwrap();
+    assert_eq!(e.get("/api/versions").await.as_array().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

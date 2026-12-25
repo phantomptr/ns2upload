@@ -236,7 +236,7 @@ int saves_mount_rw(uint64_t id, const char *dev, uint64_t *journal, char *why, s
     rc = walk(find_one, &f);
     if (R_SUCCEEDED(rc) && !f.found) {
         snprintf(why, cap, "The console has no such save: start the game once, so that it makes one");
-        return -1;
+        return -2;
     }
     if (R_SUCCEEDED(rc)) rc = fsReadSaveDataFileSystemExtraDataBySaveDataSpaceId(&x, sizeof x, FsSaveDataSpaceId_User, id);
     if (R_SUCCEEDED(rc)) rc = fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &f.a);

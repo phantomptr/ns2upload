@@ -24,8 +24,9 @@ pub struct Settings {
 struct Kept {
     settings: Settings,
     key: Option<String>,
-    /// When a backup last ended well, in seconds since 1970.
+    /// When a backup last ended well, in seconds since 1970, and in which folder.
     backed_up: u64,
+    backed_up_to: String,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -91,6 +92,13 @@ pub struct App {
 }
 
 pub struct Busy;
+/// A folder of its own for one file, which goes when nobody needs it any more.
+pub struct Incoming(pub PathBuf);
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 const CODE_LASTS: Duration = Duration::from_secs(60);
 
 impl App {
@@ -151,8 +159,16 @@ impl App {
         keep(&self.dir, &kept)
     }
 
-    pub fn root(&self) -> PathBuf {
-        PathBuf::from(&self.settings.lock().unwrap().folder)
+    /// Where the versions are. On a drive that is not connected now they are not gone, and a new folder in its
+    /// place would only begin again with everything.
+    pub fn root(&self) -> Res<PathBuf> {
+        let folder = self.settings.lock().unwrap().folder.clone();
+        let root = PathBuf::from(&folder);
+        if self.kept()?.backed_up_to == folder && !root.join(".lock").exists() {
+            let how = "If it is on a drive, connect it. Otherwise choose another folder in the settings";
+            return Err(format!("The folder with your backups is not there: {folder}. {how}").into());
+        }
+        Ok(root)
     }
 
     fn client(self: &Arc<Self>, job: Option<u64>) -> Res<Client> {
@@ -239,7 +255,8 @@ impl App {
         if let Some(t) = self.task.lock().unwrap().take() {
             t.abort();
         }
-        self.ended(id, Err("Stopped. The next one goes on from here.".into()));
+        let kind = self.job.lock().unwrap().kind;
+        self.ended(id, Err(if kind == "backup" { "Stopped. The next one goes on from here" } else { "Stopped" }.into()));
         Ok(())
     }
 
@@ -247,8 +264,9 @@ impl App {
     pub fn backup(self: &Arc<Self>, unasked: bool) -> Result<u64, Busy> {
         let (root, app) = (self.root(), self.clone());
         self.start("backup", String::new(), move |c| async move {
+            let root = root?;
             let o = if unasked { backup::backup_unasked(&c, &root).await? } else { backup::backup(&c, &root, None).await? };
-            app.change(|k| k.backed_up = now())?;
+            app.change(|k| (k.backed_up, k.backed_up_to) = (now(), root.display().to_string()))?;
             if !o.problems.is_empty() {
                 return Err(format!("Not everything could be copied. {}", o.problems.join(". ")).into());
             }
@@ -268,7 +286,7 @@ impl App {
         if matches!(*self.console.lock().unwrap(), Console::Here { background: true, .. }) {
             return Err("open NS2Upload on the console first: putting something back needs a button there".into());
         }
-        let path = self.root().join(version).join(what);
+        let path = self.root()?.join(version).join(what);
         Ok(self.start("restore", format!("/{}", what.trim_start_matches("setup/")), move |c| async move {
             let r = restore::restore(&c, &path).await?;
             Ok(if r.written + r.deleted == 0 {
@@ -279,30 +297,26 @@ impl App {
         }))
     }
 
-    /// Sends a file that is on this computer. `temporary`: ours, deleted afterwards.
-    pub fn send(self: &Arc<Self>, src: PathBuf, to: String, temporary: bool) -> Result<u64, Busy> {
+    /// Sends a file that is on this computer. `ours`: it is in there, and goes with it however this ends.
+    pub fn send(self: &Arc<Self>, src: PathBuf, to: String, ours: Option<Incoming>) -> Result<u64, Busy> {
         let name = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let on_busy = src.clone();
-        let r = self.start("send", name, move |c| async move {
-            let r = transfer::send(&c, &src, &to).await;
-            if temporary && r.is_ok() {
-                let _ = std::fs::remove_file(&src);
-            }
-            let r = r?;
+        self.start("send", name.clone(), move |c| async move {
+            let _ours = ours;
+            let r = transfer::send(&c, &src, &to).await.map_err(|e| format!("{name} was not sent to {to}: {e}"))?;
             Ok(match r.warning() {
                 Some(w) => format!("{} is on the console. {w}", r.dest),
                 None => format!("{} is on the console", r.dest),
             })
-        });
-        if temporary && r.is_err() {
-            let _ = std::fs::remove_file(on_busy);
-        }
-        r
+        })
     }
 
-    /// Where files from the browser wait until they are on the console.
-    pub fn incoming(&self) -> PathBuf {
-        self.dir.join("incoming")
+    /// Where a file from the browser waits until it is on the console.
+    pub fn incoming(&self) -> Res<Incoming> {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let i = Incoming(self.dir.join("incoming").join(n.to_string()));
+        std::fs::create_dir_all(&i.0)?;
+        Ok(i)
     }
 
     pub async fn list(self: &Arc<Self>, path: &str) -> Res<Vec<(String, u64)>> {

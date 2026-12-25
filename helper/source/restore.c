@@ -17,6 +17,7 @@
 
 #define WORK NS2_STATE_DIR "/restore"
 #define DEVICE "ns2rs"
+#define UNFINISHED "An earlier restore was interrupted and is not undone yet: close all games, then close NS2Upload on the console and open it again"
 #define ASK_NS 120000000000ull
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -32,7 +33,7 @@ static int commit(void) {
     return -1;
 }
 
-/* What swap.c needs for the plan's place; a save is mounted for writing. */
+/* What swap.c needs for the plan's place; a save is mounted for writing. -2: there is no such save. */
 static int begin(const plan_t *p, swap_t *s, char *why, size_t cap) {
     memset(s, 0, sizeof *s);
     s->work = WORK;
@@ -54,20 +55,22 @@ void restore_recover(void) {
     swap_t s;
     mkdir(WORK, 0700);
     if (swap_unfinished(WORK, &save)) {
-        int ok = 0;
+        int rc = -1;
         if (plan_load(&p, WORK, policy_may_restore, why, sizeof why) == 0) {
-            if (begin(&p, &s, why, sizeof why) == 0) {
-                ok = swap_undo(&s, &p) == 0;
+            if ((rc = begin(&p, &s, why, sizeof why)) == 0) {
+                rc = swap_recover(&s, &p);
                 end(&p);
-            }
+            } else if (rc == -2) rc = swap_forget(WORK) == 0 ? 1 : -1; /* deleted since, and its files with it */
             plan_free(&p);
         }
-        fprintf(stderr, "[restore] an interrupted restore was %s %s\n", ok ? "undone" : "NOT undone:", why);
+        fprintf(stderr, "[restore] an interrupted restore was %s %s\n", rc == 0 ? "undone" : rc > 0 ? "left where things changed since" : "NOT undone:", why);
         g_v.state = AVA1_RESTORE_FAILED;
         snprintf(g_v.message, sizeof g_v.message, "%s",
-                 ok ? "A restore was interrupted. Everything is as it was before it."
-                    : "A restore was interrupted and could not be undone yet. Close NS2Upload and open it again.");
-        if (!ok) return; /* old/ is needed */
+                 rc == 0  ? "A restore was interrupted. Everything is as it was before it."
+                 : rc < 0 ? "A restore was interrupted and could not be undone yet. Close all games, close NS2Upload and open it again."
+                 : save   ? "A restore was interrupted, and the save has changed since. It stays as it is now; the one from before is in the backup."
+                          : "A restore was interrupted. Everything is as it was before it, but for files that have changed since.");
+        if (rc < 0) return; /* old/ is needed */
     }
     swap_clean(WORK);
 }
@@ -153,11 +156,15 @@ static void text(char *out, size_t cap, const uint8_t *s, uint16_t n) {
 static int ask(const uint8_t *body, uint32_t len, uint8_t *out, size_t cap, size_t *out_len) {
     ava1_restore_ask_t a;
     char why[300] = "";
+    uint64_t save;
     int rc = AVA1_ERR_PROTOCOL;
     if (ava1_restore_ask_decode(body, len, &a) != 0) return rc;
     pthread_mutex_lock(&g_mu);
     if (g_v.state == AVA1_RESTORE_ASKING || g_v.state == AVA1_RESTORE_WORKING) {
         snprintf(why, sizeof why, "The console is busy with another restore");
+        rc = AVA1_ERR_BUSY;
+    } else if (swap_unfinished(WORK, &save)) {
+        snprintf(why, sizeof why, UNFINISHED);
         rc = AVA1_ERR_BUSY;
     } else if (plan_load(&g_plan, WORK, policy_may_restore, why, sizeof why) == 0) {
         memset(&g_v, 0, sizeof g_v);
@@ -197,16 +204,17 @@ int restore_rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out
         static const char root[] = NS2_RESTORE_DIR;
         ava1_restore_begun_t b;
         uint64_t save;
-        int busy;
+        const char *busy = NULL;
         pthread_mutex_lock(&g_mu);
-        busy = g_v.state == AVA1_RESTORE_ASKING || g_v.state == AVA1_RESTORE_WORKING || swap_unfinished(WORK, &save);
+        if (g_v.state == AVA1_RESTORE_ASKING || g_v.state == AVA1_RESTORE_WORKING) busy = "The console is busy with another restore";
+        else if (swap_unfinished(WORK, &save)) busy = UNFINISHED;
         if (!busy) {
             swap_clean(WORK);
             memset(&g_v, 0, sizeof g_v);
         }
         pthread_mutex_unlock(&g_mu);
         if (busy) {
-            ava1_rpc_msg(out, cap, out_len, "The console is busy with another restore");
+            ava1_rpc_msg(out, cap, out_len, "%s", busy);
             return AVA1_ERR_BUSY;
         }
         memset(&b, 0, sizeof b);

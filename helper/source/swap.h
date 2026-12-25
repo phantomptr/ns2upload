@@ -3,6 +3,7 @@
  *
  * A work folder holds   new/plan, new/files/<n>   what to do, uploaded and verified before anything starts
  *                       old/<step>                what a step replaced or deleted
+ *                       old/stamps                the new files' dates and sizes, to see who wrote to one later
  *                       doing                     there from the first change to the last; found at a start,
  *                                                 it means: undo
  * The plan is text, a line per step, in order. Paths start with "/" and are the card's, or the save's:
@@ -49,6 +50,11 @@ int swap_apply(const swap_t *s, const plan_t *p, char *why, size_t cap);
 /* 1: work/doing is there. `save` gets what it is about. */
 int swap_unfinished(const char *work, uint64_t *save);
 int swap_undo(const swap_t *s, const plan_t *p);
+/* The same at a start, when things may have been written to since: those are newer than what would come back, and
+ * stay. 0: all undone. 1: undone but for such files on the card, or a save left as it is. -1: not now. */
+int swap_recover(const swap_t *s, const plan_t *p);
+/* There is nothing to undo any more. 0 or -1. */
+int swap_forget(const char *work);
 /* Deletes what a finished or refused restore leaves in the work folder. */
 void swap_clean(const char *work);
 

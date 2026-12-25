@@ -5,11 +5,12 @@
 
 int main(void) {
     static const char *const open_to_all[] = {"/switch", "/switch/app.nro", "/ns2test", "/config/other", "/Nintendo2",
-                                              "/kaihen-backup", "/a~1", "/switch/ns2upload", "/x..y/...z"};
+                                              "/kaihen-backup", "/a~1", "/switch/ns2upload", "/x..y/...z", "/kaihen.old/x", "/switch/a./b "};
     static const char *const kept[] = {"/", "/config/", "/config/ns2upload", "/Config/NS2Upload/peers",
                                        "/config/NS2UPL~1/identity", "", "switch", "sdmc:/switch", "/switch/../config/ns2upload",
-                                       "/switch/./a", "/switch//a", "/a:b"};
-    static const char *const read_only[] = {"/Nintendo", "/nintendo/Contents", "/kaihen", "/KAIHEN/bin/hen/main", "/config", "/CONFIG",
+                                       "/switch/./a", "/switch//a", "/a:b",
+                                       "/config./ns2upload/identity", "/config/ns2upload. /identity", "/config\\ns2upload\\identity"};
+    static const char *const read_only[] = {"/Nintendo", "/nintendo/Contents", "/kaihen", "/KAIHEN/bin/hen/main", "/config", "/CONFIG", "/kaihen./x", "/Nintendo /x", "/\\Nintendo\\x",
                                             NS2_SAVES_DIR "/0123456789abcdef"};
     size_t i;
 #define EACH(list) for (i = 0; i < sizeof list / sizeof *list; i++)

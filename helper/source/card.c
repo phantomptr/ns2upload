@@ -29,13 +29,11 @@ int card_rpc(uint16_t method, uint8_t *out, size_t cap, size_t *out_len) {
     while (rc == AVA1_STATUS_OK && (e = readdir(d))) {
         ava1_card_entry_t c;
         struct stat st;
-        char path[300];
+        char path[800];
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        if (snprintf(path, sizeof path, "/%s", e->d_name) >= (int)sizeof path || stat(path, &st) != 0) {
-            ava1_rpc_msg(out, cap, out_len, "/%s cannot be read: %s", e->d_name, strerror(errno));
-            rc = AVA1_ERR_IO;
-            break;
-        }
+        /* A file that some program writes to cannot even be looked at; a folder can. Whoever wants to read it hears why
+         * not: one such file must not hide all the others. */
+        if (snprintf(path, sizeof path, "/%s", e->d_name) >= (int)sizeof path || stat(path, &st) != 0) memset(&st, 0, sizeof st);
         memset(&c, 0, sizeof c);
         c.name = (const uint8_t *)e->d_name;
         c.name_len = (uint16_t)strlen(e->d_name);

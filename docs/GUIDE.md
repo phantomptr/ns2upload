@@ -44,7 +44,7 @@ Of the automatic backups, all are kept for a week, then one a day, and after two
 2. On the page, choose the moment, then **Put back** next to a save, a folder or everything.
 3. What is on the console now is backed up first. Then the TV shows what will change. Press **X** to do it, or **B** to leave everything as it is.
 
-Do not switch the console off while it puts files back. If it happens anyway, open NS2Upload again: it undoes the half-finished part.
+Do not switch the console off while it puts files back. If it happens anyway, open NS2Upload again before you play: it undoes the half-finished part. If the game has saved in the meantime, that save stays as it is, and the one from before is in the backup.
 
 A save can only go back to a console where that game has a save already. Start the game once if it has none.
 
@@ -52,7 +52,7 @@ A save can only go back to a console where that game has a save already. Start t
 
 Use **Send files** on the page. Homebrew programs (`.nro`) belong in `/switch`.
 
-For whole folders use the command line: `ns2 <console's address> send <folder> /switch`. Run `ns2` alone to see everything it can do.
+For whole folders, which a browser cannot send, use the command line: `ns2 <console's address> send <folder> /switch`. Run `ns2` alone to see everything it can do.
 
 ## From your phone
 
@@ -75,6 +75,7 @@ NS2Upload talks only to your console. It sends nothing to the internet.
 | | |
 |---|---|
 | "The console is not there" | Open NS2Upload on the console and compare the address with the one in the settings. Both must be in the same network. |
+| "The folder with your backups is not there" | Connect the drive it is on, or choose another folder in the settings. |
 | The code is refused | The TV shows a new one after each try. Type that one. |
 | "in use: close the game first" | Close the game, not just HOME. |
 | "Background" is off again | It ended badly twice in a row right after its start, so it switched itself off. Switch it on again; if that repeats, leave it off. |

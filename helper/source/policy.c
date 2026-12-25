@@ -3,13 +3,21 @@
 #include <string.h>
 #include <strings.h>
 
-/* `path` is `dir`, inside it, or a folder that contains it. */
+/* `path` is `dir`, inside it, or a folder that contains it. Name by name, as a FAT card may see them: it ignores case
+ * and dots and spaces at a name's end, and may take '\\' for '/'. */
 static int touches(const char *path, const char *dir) {
-    size_t p = strlen(path), d = strlen(dir), n;
-    while (p > 0 && path[p - 1] == '/') p--;
-    n = p < d ? p : d;
-    if (strncasecmp(path, dir, n) != 0) return 0;
-    return p == d || (p < d ? dir[p] == '/' : path[d] == '/');
+    for (;;) {
+        size_t p, d, next;
+        path += strspn(path, "/\\");
+        dir += strspn(dir, "/");
+        if (!*path || !*dir) return 1;
+        p = next = strcspn(path, "/\\");
+        d = strcspn(dir, "/");
+        while (p > 0 && (path[p - 1] == '.' || path[p - 1] == ' ')) p--;
+        if (p != d || strncasecmp(path, dir, d) != 0) return 0;
+        path += next;
+        dir += d;
+    }
 }
 
 /* Absolute, no empty, "." or ".." part, and no ':' (a device name; the card refuses it in names). */

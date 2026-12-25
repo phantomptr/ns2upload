@@ -49,7 +49,7 @@ static void draw(const char *trouble) {
     restore_view(&r);
     if (r.state == AVA1_RESTORE_ASKING) {
         printf("\x1b[K\n\x1b[33;1mPut back %s\x1b[0m\x1b[K\n  from the backup of %s\x1b[K\n", r.what, r.version);
-        printf("  %u files are written and %u deleted%s.\x1b[K\n", (unsigned)r.puts, (unsigned)r.dels, r.save ? " in this SAVE" : " on the SD card");
+        printf("  %u files to write, %u to delete%s.\x1b[K\n", (unsigned)r.puts, (unsigned)r.dels, r.save ? " in this save" : " on the SD card");
         printf("  The computer has just backed up what is there now.\x1b[K\n\x1b[K\n");
         printf("  \x1b[32;1mX Put it back\x1b[0m    \x1b[31;1mB No\x1b[0m\x1b[K\n\x1b[J");
         consoleUpdate(NULL);

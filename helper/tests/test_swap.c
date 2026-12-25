@@ -18,6 +18,7 @@
 static int g_left = -1;          /* changes until the power goes; -1: it stays */
 static const char *g_locked;     /* a file some program has open */
 static int g_commits;
+static long long g_room = -1;    /* what the save holds; -1: enough */
 static uint64_t g_since, g_most; /* bytes written to the save since its last commit; the most there ever were */
 
 static void change(void) {
@@ -55,11 +56,25 @@ int __wrap_open(const char *p, int f, ...) {
     if (f & (O_CREAT | O_TRUNC)) change();
     return __real_open(p, f, m);
 }
+static long long used(void) {
+    struct dirent *e;
+    struct stat st;
+    long long n = 0;
+    char p[300];
+    DIR *d = opendir("sv:");
+    while (d && (e = readdir(d)))
+        if (snprintf(p, sizeof p, "sv:/%s", e->d_name) > 0 && stat(p, &st) == 0 && S_ISREG(st.st_mode)) n += st.st_size;
+    if (d) closedir(d);
+    return n;
+}
 ssize_t __wrap_write(int fd, const void *b, size_t n) {
     char link[64], path[256] = {0};
+    int save;
     change();
     snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
-    if (readlink(link, path, sizeof path - 1) > 0 && strstr(path, "/sv:/") && (g_since += n) > g_most) g_most = g_since;
+    save = readlink(link, path, sizeof path - 1) > 0 && strstr(path, "/sv:/");
+    if (save && g_room >= 0 && used() + (long long)n > g_room) { errno = ENOSPC; return -1; }
+    if (save && (g_since += n) > g_most) g_most = g_since;
     return __real_write(fd, b, n);
 }
 static int commit(void) { g_commits++; g_since = 0; return 0; }
@@ -193,6 +208,77 @@ static void all_cuts(const char *root, int save) {
     printf("  %s: %d power cuts\n", save ? "save" : "card", cuts);
 }
 
+/* The power goes at every step, somebody uses the console, and only then NS2Upload is opened. */
+static void played_since(const char *root, int save) {
+    uint32_t done;
+    char why[300], was[4000], a[100];
+    swap_t s = {.work = "work", .prefix = root, .commit = save ? commit : NULL, .journal = 512 << 10, .done = &done};
+    plan_t p;
+    uint64_t id;
+    int cut, how, left = 0, n = 0;
+    snprintf(a, sizeof a, "%s/app/a", root);
+    for (cut = 0;; cut++) {
+        pid_t child;
+        int rc;
+        before(root, save);
+        if ((child = fork()) == 0) {
+            g_left = cut;
+            assert(plan_load(&p, "work", allow, why, sizeof why) == 0);
+            _exit(swap_apply(&s, &p, why, sizeof why) == 0 ? 0 : 1);
+        }
+        assert(waitpid(child, &how, 0) == child && WIFEXITED(how));
+        if (WEXITSTATUS(how) == 0) break;
+        if (!swap_unfinished("work", &id)) continue;
+        n++;
+        assert(plan_load(&p, "work", allow, why, sizeof why) == 0);
+        puts_(a, "played since then");
+        strcpy(was, tree(root));
+        rc = swap_recover(&s, &p);
+        assert(rc >= 0 && !swap_unfinished("work", &id));
+        assert(strstr(tree(root), "a=played since then#17;"));
+        if (save) assert(rc == 1 && strcmp(tree(root), was) == 0); /* all of it stays: half of two saves is none */
+        else assert(strstr(tree(root), "b=old b#5;") && !strstr(tree(root), "gone{"));
+        left += rc;
+        plan_free(&p);
+    }
+    assert(n > 5 && left > 5);
+    printf("  %s: %d power cuts with a change after them\n", save ? "save" : "card", n);
+}
+
+/* A save with no room for the old and the new files together: it is exchanged, and also undone. */
+static void little_room(void) {
+    static const char *const plans[] = {"put 0 /auto11\ndel /auto12\n", "del /auto12\nput 0 /auto11\n", "put 0 /auto11\nput 1 /auto12\n"};
+    uint32_t done;
+    char why[300], text[200], *big = malloc(80 << 10);
+    swap_t s = {.work = "work", .prefix = "sv:", .commit = commit, .journal = 512 << 10, .done = &done};
+    plan_t p;
+    size_t i;
+    memset(big, 'B', 80 << 10);
+    for (i = 0; i < 2 * sizeof plans / sizeof *plans; i++) {
+        const char *gone = i % 2 ? "work/new/files/0" : NULL; /* it fails at the end, when the files are compared */
+        g_room = -1;
+        assert(system("rm -rf work sv:") == 0);
+        __real_mkdir("work", 0700); __real_mkdir("work/new", 0700); __real_mkdir("work/new/files", 0700); __real_mkdir("sv:", 0700);
+        put("sv:/auto12", big, 80 << 10);
+        put("work/new/files/0", big, 80 << 10);
+        puts_("work/new/files/1", "small");
+        snprintf(text, sizeof text, "ns2-restore 1\nsave 00000000000000ab\n%s", plans[i / 2]);
+        puts_("work/new/plan", text);
+        g_room = 100 << 10;
+        assert(plan_load(&p, "work", allow, why, sizeof why) == 0);
+        if (gone) {
+            char was[4000];
+            strcpy(was, tree("sv:"));
+            g_locked = "sv:/auto11"; /* cannot be written, after auto12 has gone */
+            assert(swap_apply(&s, &p, why, sizeof why) == -1 && strcmp(tree("sv:"), was) == 0);
+            g_locked = NULL;
+        } else assert(swap_apply(&s, &p, why, sizeof why) == 0 && strstr(tree("sv:"), "auto11="));
+        plan_free(&p);
+    }
+    g_room = -1;
+    free(big);
+}
+
 static int loads(const char *text) {
     char why[300] = "";
     plan_t p;
@@ -215,6 +301,11 @@ int main(void) {
     g_big = 900 << 10; /* more than the save's journal: several commits */
     all_cuts("sv:", 1);
     assert(g_commits > 3);
+
+    g_big = 300 << 10;
+    played_since("card", 0);
+    played_since("sv:", 1);
+    little_room();
 
     before("card", 0);
     assert(loads("ns2-restore 1\ndel /app/x\n"));

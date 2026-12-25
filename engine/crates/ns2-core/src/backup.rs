@@ -228,8 +228,9 @@ impl Run<'_> {
         let (single, save) = (kind == Kind::File, kind == Kind::Save);
         let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
         let credit = 32 << 20;
-        // The same id for the same place, so that a download that stopped goes on.
-        let h = blake3::hash(format!("backup {} {src}", ava1::hex::encode(&s.peer_key())).as_bytes());
+        // The same id for the same place, so that a download that stopped goes on. Another computer has its own.
+        let (me, console) = (ava1::hex::encode(&self.client.me.public()), ava1::hex::encode(&s.peer_key()));
+        let h = blake3::hash(format!("backup {me} {console} {src}").as_bytes());
         let id: [u8; 16] = h.as_bytes()[..16].try_into().unwrap();
         let (mut job, m) = open_download(s, id, src, flags, credit).await?;
         // Before a byte is written: one name it cannot store must cost this item, not the backup.
