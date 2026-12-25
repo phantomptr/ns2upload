@@ -16,12 +16,14 @@
 #define RC_IN_USE 0xE02 /* the filesystem's "target locked": the game has its save open */
 #define NAME_MAX_BYTES 128
 #define IDLE_S 15
+#define LET_GO_MS 5000 /* a transfer that was cut off lets go of its files after about a second (node.c) */
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 /* The open saves, by nx_posix.c's folder number. With all places taken the oldest goes. */
 static struct {
     u64 id;      /* 0: free, or closing */
     int closing; /* still mounted, because something in it is being read */
+    u64 was;     /* the save that is closing */
     unsigned age;
     u64 used_at; /* opened, or last seen being read */
 } g_open[NX_FOLDERS];
@@ -42,6 +44,7 @@ static void unmount_unused(void) {
 static void close_one(int i) {
     if (!g_open[i].id) return;
     nx_posix_folder(i, NULL, NULL);
+    g_open[i].was = g_open[i].id;
     g_open[i].id = 0;
     g_open[i].closing = 1;
     unmount_unused();
@@ -248,6 +251,22 @@ int saves_mount_rw(uint64_t id, const char *dev, uint64_t *journal, char *why, s
     return 0;
 }
 
+/* Closes the save if it is open here: a mount shows it as it was then, and the console opens none twice. Waits for a
+ * transfer that was cut off and still reads it. 0: it still does. g_mu is held, but not while waiting. */
+static int let_go(u64 id) {
+    int i, held, ms;
+    for (ms = 0;; ms += 50) {
+        for (i = 0; i < NX_FOLDERS; i++)
+            if (id && g_open[i].id == id) close_one(i);
+        unmount_unused();
+        for (i = 0, held = 0; i < NX_FOLDERS; i++) held |= g_open[i].closing && g_open[i].was == id;
+        if (!held || ms >= LET_GO_MS) return !held;
+        pthread_mutex_unlock(&g_mu);
+        svcSleepThread(50000000);
+        pthread_mutex_lock(&g_mu);
+    }
+}
+
 static int open_save(u64 id, uint8_t *out, size_t cap, size_t *out_len) {
     ava1_save_opened_t o;
     ava1_w_t w;
@@ -256,9 +275,12 @@ static int open_save(u64 id, uint8_t *out, size_t cap, size_t *out_len) {
     Result rc = 0;
     snprintf(root, sizeof root, NS2_SAVES_DIR "/%016llx", (unsigned long long)id);
     pthread_mutex_lock(&g_mu);
-    unmount_unused();
+    if (!let_go(id)) {
+        pthread_mutex_unlock(&g_mu);
+        ava1_rpc_msg(out, cap, out_len, "The console is still reading this save for a backup that was cut off: try again");
+        return AVA1_ERR_BUSY;
+    }
     for (i = 0; i < NX_FOLDERS; i++) {
-        if (id && g_open[i].id == id) close_one(i); /* a mount shows the save as it was then: make a new one */
         if (!g_open[i].id && !g_open[i].closing) at = i;
         if (g_open[i].id && (!g_open[old].id || g_open[i].age < g_open[old].age)) old = i;
     }

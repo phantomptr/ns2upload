@@ -167,6 +167,9 @@ int node_start(char *why, size_t cap) {
     dc.workers_start = 2;
     dc.workers_min = 1;
     dc.workers_max = 4; /* the filesystem service answers few requests at once */
+    /* A transfer that was cut off goes on without what is kept for it here, and as long as it is kept, the file
+     * it was reading stays open: the console would not open that save again. */
+    dc.park_ms = 1000;
     dc.fd_limit = 512; /* known, so that AVA1 need not open files until the console refuses */
     if (g_game) {      /* little memory, and a game may want the card */
         dc.workers_max = 2;
@@ -175,7 +178,6 @@ int node_start(char *why, size_t cap) {
         dc.send_window = 8u << 20;
         dc.send_ahead = 4u << 20;
         dc.send_chunk = 1u << 20;
-        dc.park_ms = 1000; /* a transfer that was cut off goes on without what is kept for it here */
         dc.fd_limit = 224;
     }
     ava1_events_set_path(NS2_STATE_DIR "/events.txt");
