@@ -22,7 +22,7 @@ use ava1::wire::Message;
 use crate::client::{call, read, reason, show, CallError, Client, Skipped, AWAY};
 use crate::ns2_gen::{self, CardList, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
 use crate::transfer::open_download;
-use crate::versions::{self, changes, intact, left_out, link, place, protect, Change, Entry, Item, Version, RECORD, UNFINISHED};
+use crate::versions::{self, changes, intact, left_out, link, place, protect, remove, Change, Entry, Item, Unread, Version, RECORD, UNFINISHED};
 use crate::{names, Res};
 
 /// At the top of the card and not the person's: the console's own encrypted folder, and what Windows leaves.
@@ -39,6 +39,8 @@ pub struct Outcome {
     pub too_deep: Vec<(String, u32)>,
     /// What this version does not have, or has only as an older copy.
     pub problems: Vec<String>,
+    /// The items among them whose copy is not what the console has now.
+    pub unread: Vec<Unread>,
 }
 
 enum Stop {
@@ -104,14 +106,6 @@ impl Sink for Skipping {
     fn position(&self, d: &BTreeSet<u32>, p: &std::collections::BTreeMap<u32, RangeSet>) -> io::Result<()> { self.0.position(d, p) }
 }
 
-pub(crate) fn remove(p: &Path) -> io::Result<()> {
-    let r = match std::fs::symlink_metadata(p) {
-        Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
-        Ok(_) => std::fs::remove_file(p),
-        Err(e) => Err(e),
-    };
-    r.or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
-}
 fn part(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(".ava-part"); // where a LocalSink builds a new folder or a single file
@@ -141,6 +135,13 @@ pub(crate) fn hash(p: &Path) -> io::Result<String> {
     let mut h = blake3::Hasher::new();
     h.update_reader(std::fs::File::open(p)?)?;
     Ok(h.finalize().to_hex().to_string())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Save,
+    Folder,
+    File,
 }
 
 struct Got {
@@ -181,6 +182,8 @@ struct Run<'a> {
     /// Items settled by this run; the rest of `now` is from one that was interrupted.
     settled: HashSet<String>,
     problems: Vec<String>,
+    /// Items whose copy in `now` is not what the console has now, or is not there.
+    unread: Vec<Unread>,
     progress: Arc<Progress>,
     skipped: Arc<Skipped>,
 }
@@ -211,27 +214,47 @@ impl Run<'_> {
         remove(&self.work.join(".again"))
     }
 
+    /// Forgets the items an interrupted run had and this one leaves out, and their files.
+    fn drop_items(&mut self, going: impl Fn(&Item) -> bool) -> io::Result<()> {
+        for i in self.now.items.iter().filter(|i| going(i)) {
+            remove(&self.work.join(&i.folder))?;
+        }
+        self.now.items.retain(|i| !going(i));
+        Ok(())
+    }
+
     /// Downloads `src` from the console into `dest`, except what `prev` has.
-    async fn fetch(&self, s: &Session, src: &str, single: bool, dest: &Path, prev: &Earlier) -> Result<Got, Stop> {
+    async fn fetch(&self, s: &Session, src: &str, kind: Kind, dest: &Path, prev: &Earlier) -> Result<Got, Stop> {
+        let (single, save) = (kind == Kind::File, kind == Kind::Save);
         let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
         let credit = 32 << 20;
-        // The same id for the same place, so that a download that stopped goes on.
-        let h = blake3::hash(format!("backup {} {src}", ava1::hex::encode(&s.peer_key())).as_bytes());
+        // The same id for the same place, so that a download that stopped goes on. Another computer has its own.
+        let (me, console) = (ava1::hex::encode(&self.client.me.public()), ava1::hex::encode(&s.peer_key()));
+        let h = blake3::hash(format!("backup {me} {console} {src}").as_bytes());
         let id: [u8; 16] = h.as_bytes()[..16].try_into().unwrap();
         let (mut job, m) = open_download(s, id, src, flags, credit).await?;
+        // Before a byte is written: one name it cannot store must cost this item, not the backup.
+        let top = part(dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let all = || m.entries.iter().map(|e| e.path.as_str()).filter(|_| !single);
+        let no = std::iter::once(top.as_str()).chain(all()).find_map(|p| names::unstorable(p, cfg!(windows)));
+        let twice = || names::clash(all()).map(|(a, b)| format!("{a:?} and {b:?} would be one file on this computer"));
+        if let Some(why) = no.or_else(|| twice().filter(|_| cfg!(any(windows, target_os = "macos")))) {
+            return Err(Stop::Refused(why));
+        }
         let name = |p: &str| if single { String::new() } else { p.to_string() };
         let old: HashMap<&str, &Entry> = prev.iter().flat_map(|(_, i)| &i.files).map(|f| (f.path.as_str(), f)).collect();
         let had = |e: &ava1::manifest::Entry| {
-            let (dir, item) = prev.as_ref()?;
+            let (dir, _) = prev.as_ref()?;
             let f = *old.get(name(&e.path).as_str())?;
             // Not for a save: it was opened because it changed, and dates in there prove nothing.
-            let same = !item.id.starts_with("save:") && f.hash.is_some() && f.size == e.size && f.mtime == e.mtime && e.mtime != 0;
+            let same = !save && f.hash.is_some() && f.size == e.size && f.mtime == e.mtime && e.mtime != 0;
             (same && intact(&place(dir, &f.path), f)).then_some(f)
         };
         let is_note = |p: &str| versions::is_note(&format!("{src}/{p}"));
         let (mut have, mut left) = (BTreeSet::new(), BTreeSet::new());
         for (i, e) in m.entries.iter().enumerate().filter(|(_, e)| e.kind == gen::ENTRY_FILE) {
-            if left_out(&e.path, e.size) || is_note(&e.path) {
+            // Whatever is in a save belongs to it.
+            if !save && (left_out(&e.path, e.size) || is_note(&e.path)) {
                 left.insert(i as u32);
             } else if had(e).is_some() {
                 have.insert(i as u32);
@@ -247,6 +270,11 @@ impl Run<'_> {
         let jobs_dir = self.work.join(".jobs");
         std::fs::create_dir_all(&jobs_dir)?;
         let job_dir = job_dir(&jobs_dir, &id);
+        if save {
+            // Its files have no dates. What an interrupted run left may be from before the game saved again.
+            remove(&job_dir)?;
+            remove(&part(dest))?;
+        }
         let mut need = resumed(&job_dir, &part(dest), single, &m);
         need.done.extend(have.iter().chain(&left));
         // Without the pack log a file is on the disk before the journal says so, as `resumed` needs it.
@@ -310,15 +338,21 @@ impl Run<'_> {
         let is = |list: &[String], n: &str| list.iter().any(|x| x.eq_ignore_ascii_case(n));
         card.entries.retain(|e| !is(&NOT_OURS.map(String::from), &e.name) && !is(&self.now.without, &e.name));
         card.entries.sort_by(|a, b| a.name.cmp(&b.name));
-        self.now.items.retain(|i| !i.id.starts_with("setup:") || card.entries.iter().any(|e| i.name[1..] == e.name));
+        self.drop_items(|i| i.id.starts_with("setup:") && !card.entries.iter().any(|e| i.name[1..] == e.name))?;
         for e in card.entries {
             let src = format!("/{}", e.name);
+            // It becomes a folder here: one name, and not a way out of the backup.
+            if matches!(e.name.as_str(), "" | "." | "..") || e.name.contains(['/', '\\', '\0']) {
+                self.problems.push(format!("{:?} is not in this backup: that is no name for a file", e.name));
+                continue;
+            }
             let item = Item { id: format!("setup:{src}"), name: src.clone(), folder: format!("setup{src}"), ..Item::default() };
             if self.settled.contains(&item.id) {
                 continue;
             }
             let prev = self.earlier(&item.id)?;
-            let mut got = self.fetch(s, &src, e.folder == 0, &self.work.join(&item.folder), &prev).await;
+            let kind = if e.folder == 0 { Kind::File } else { Kind::Folder };
+            let mut got = self.fetch(s, &src, kind, &self.work.join(&item.folder), &prev).await;
             if let Err(Stop::Refused(why)) = &mut got {
                 if why.starts_with("cannot read /") {
                     why.push_str(" (a program that is open on the console may be using a file in it)");
@@ -337,8 +371,9 @@ impl Run<'_> {
                 (item.files, item.left_out) = (g.files, g.left_out);
                 if !g.mixed.is_empty() {
                     item.commit = None; // the next backup opens the save again
-                    let names = names::some(&g.mixed);
-                    self.problems.push(format!("{} is copied, but these files changed meanwhile and may be part old, part new: {names}", item.name));
+                    let why = format!("these files changed meanwhile and may be part old, part new: {}", names::some(&g.mixed));
+                    self.problems.push(format!("{} is copied, but {why}", item.name));
+                    self.unread.push(Unread { id: item.id.clone(), name: item.name.clone(), why });
                 }
                 return Ok(self.settle(item)?);
             }
@@ -348,9 +383,12 @@ impl Run<'_> {
         let dest = self.work.join(&item.folder);
         remove(&dest)?;
         remove(&part(&dest))?;
+        let unread = Unread { id: item.id.clone(), name: item.name.clone(), why: why.clone() };
+        self.unread.push(unread.clone());
         let Some(files) = reuse(prev, &dest)? else {
             self.problems.push(format!("{} is not in this backup: {why}", item.name));
             self.now.items.retain(|i| i.id != item.id);
+            self.now.missing.push(unread);
             self.settled.insert(item.id);
             return Ok(());
         };
@@ -363,7 +401,7 @@ impl Run<'_> {
     async fn saves(&mut self, s: &Session) -> Result<(), Stop> {
         let list: SaveList = read(&call(s, ns2_gen::METHOD_SAVE_LIST, &[]).await?)?;
         let planned = plan(&list.saves);
-        self.now.items.retain(|i| !i.id.starts_with("save:") || planned.iter().any(|(p, _)| p.id == i.id));
+        self.drop_items(|i| i.id.starts_with("save:") && !planned.iter().any(|(p, _)| p.id == i.id))?;
         for (mut item, save_id) in planned {
             if self.settled.contains(&item.id) {
                 continue;
@@ -385,7 +423,7 @@ impl Run<'_> {
             let got = match call(s, ns2_gen::METHOD_SAVE_OPEN, &body).await {
                 Ok(r) => {
                     let o: SaveOpened = read(&r)?;
-                    let r = self.fetch(s, &o.root, false, &dest, &prev).await;
+                    let r = self.fetch(s, &o.root, Kind::Save, &dest, &prev).await;
                     let c: SaveClosed = read(&call(s, ns2_gen::METHOD_SAVE_CLOSE, &body).await?)?;
                     item.too_deep = c.too_deep;
                     r
@@ -406,7 +444,7 @@ impl Run<'_> {
 /// A name that every system takes as a folder's.
 fn folder_name(s: &str) -> String {
     let s: String = s.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
-    s.trim().trim_matches('.').to_string()
+    s.trim_start().trim_start_matches('.').trim_end_matches(['.', ' ']).to_string()
 }
 
 /// Where each save goes: `saves/<user>/<title id>`, the title id's folder as Hozon and emulators have it.
@@ -448,6 +486,18 @@ pub(crate) fn plan(saves: &[SaveInfo]) -> Vec<(Item, u64)> {
     out
 }
 
+/// Removes what a download that was given up left where the items are.
+fn leftovers(work: &Path, now: &Version) -> io::Result<()> {
+    let names = |d: &Path| std::fs::read_dir(d).map_or_else(|_| vec![], |l| l.flatten().map(|e| e.path()).collect::<Vec<_>>());
+    for p in names(&work.join("setup")).into_iter().chain(names(&work.join("saves")).iter().flat_map(|d| names(d))) {
+        let part = p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".ava-part"));
+        if part && !now.items.iter().any(|i| work.join(&i.folder) == p) {
+            remove(&p)?;
+        }
+    }
+    Ok(())
+}
+
 /// `without`: what to leave out at the top of the card, from now on; none: as last time.
 pub async fn backup(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
     let _console = c.hold().await?;
@@ -462,11 +512,14 @@ pub async fn backup_unasked(c: &Client, root: &Path) -> Res<Outcome> {
 pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, unasked: bool) -> Res<Outcome> {
     std::fs::create_dir_all(root)?;
     let lock = std::fs::File::create(root.join(".lock"))?;
-    lock.try_lock().map_err(|_| format!("another backup into {} is running", root.display()))?;
+    // A drive that has no locks says so with another error: then `hold` alone keeps two runs apart.
+    if matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
+        return Err(format!("another backup into {} is running", root.display()).into());
+    }
     let s = c.paired().await?;
     let info = s.node_info().await?;
     let console = ava1::hex::encode(&s.peer_key());
-    let all = versions::all(root)?;
+    let (all, damaged) = versions::look(root)?;
     let last = all.last();
     let work = root.join(UNFINISHED);
     if last.is_some_and(|v| v.console != console) {
@@ -476,25 +529,37 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
     now.unasked = unasked;
     now.without = without.or_else(|| last.map(|v| v.without.clone())).unwrap_or_default();
     std::fs::create_dir_all(&work)?;
-    match Version::load(&work)? {
-        Some(v) if v.console == console => now.items = v.items,
-        Some(_) => {
+    match Version::load(&work) {
+        Err(e) if e.kind() != io::ErrorKind::InvalidData => return Err(e.into()),
+        Ok(Some(v)) if v.console == console => now.items = v.items,
+        Ok(Some(_)) | Err(_) => {
             remove(&work)?;
             std::fs::create_dir_all(&work)?;
         }
-        None => {}
+        Ok(None) => {}
     }
-    let mut run =
-        Run { client: c, work, root, last, now, settled: HashSet::new(), problems: vec![], progress: Arc::default(), skipped: Arc::default() };
+    let mut run = Run {
+        client: c,
+        work,
+        root,
+        last,
+        now,
+        settled: HashSet::new(),
+        problems: damaged.iter().map(|d| format!("The backup {d} cannot be used: its {RECORD} is damaged")).collect(),
+        unread: vec![],
+        progress: Arc::default(),
+        skipped: Arc::default(),
+    };
     let shown = show(c, &run.progress, run.skipped.clone());
     let r = run.until_done(s).await;
     shown.abort();
     r?;
 
-    let Run { work, mut now, problems, .. } = run;
+    let Run { work, mut now, problems, unread, .. } = run;
     for hidden in [".again", ".jobs"] {
         remove(&work.join(hidden))?;
     }
+    leftovers(&work, &now)?;
     let changes = changes(last, &now);
     let games = || now.items.iter().flat_map(|i| &i.left_out);
     let too_deep = now.items.iter().filter(|i| i.too_deep > 0).map(|i| (i.name.clone(), i.too_deep)).collect();
@@ -503,15 +568,17 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
         // Remember the new dates and commit numbers, or the same files would be fetched every time.
         let mut l = last.clone();
         for i in &mut l.items {
-            if let Some(n) = now.items.iter_mut().find(|n| n.id == i.id) {
+            // One that could not be read now is as it was: this version's own copy is no older than before.
+            if let Some(n) = now.items.iter_mut().find(|n| n.id == i.id && n.old_because.is_none()) {
                 let folder = std::mem::take(&mut i.folder);
                 *i = Item { folder, ..n.clone() };
             }
         }
         l.without = now.without;
+        l.unasked &= unasked; // the backup somebody asked for is this one: it stays
         l.save(&root.join(&last.name))?;
         remove(&work)?;
-        return Ok(Outcome { made: None, last: Some(last.name.clone()), changes, left_out, too_deep, problems });
+        return Ok(Outcome { made: None, last: Some(last.name.clone()), changes, left_out, too_deep, problems, unread });
     }
     let t = chrono::Local::now();
     now.made = t.timestamp();
@@ -526,7 +593,7 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
     if unasked {
         versions::thin(root, now.made)?;
     }
-    Ok(Outcome { made: Some(name), last: last.map(|v| v.name.clone()), changes, left_out, too_deep, problems })
+    Ok(Outcome { made: Some(name), last: last.map(|v| v.name.clone()), changes, left_out, too_deep, problems, unread })
 }
 
 impl Run<'_> {

@@ -87,7 +87,8 @@ jobs:
           page=$(curl -fsS http://localhost:19410/)
           [[ $page == *"<title>NS2Upload</title>"* ]]
           kill %1
-          said=$("out/$NAME/ns2$EXE" 2>&1 || true) # it ends with an error when it is not told what to do
+          # Without HOME, which Windows' own terminals do not have.
+          said=$(env -u HOME "out/$NAME/ns2$EXE" 2>&1 || true) # it ends with an error when it is not told what to do
           [[ $said == *"usage: ns2"* ]]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: "computer-${{ matrix.name }}", path: out, if-no-files-found: error, retention-days: 7 }

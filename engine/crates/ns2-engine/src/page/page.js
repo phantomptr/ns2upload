@@ -20,7 +20,7 @@ const size = (n) => {
   return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
 };
 const count = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-const time = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const day = (s) => {
   const d = new Date(s * 1000), today = new Date(), ago = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
   if (ago === 0) return 'Today';
@@ -28,7 +28,9 @@ const day = (s) => {
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== today.getFullYear() && { year: 'numeric' }) });
 };
 
-let state, versions = [], chosen, seenJob, asked = false;
+let state, versions = [], chosen, picked = false, seenJob, asked = false;
+let upload; // a file on its way from this browser: { name, n, of }
+let trouble; // what went wrong here, shown until the next job
 
 // ---- now: the console and the running job
 
@@ -46,25 +48,34 @@ function showNow() {
   $('console').textContent = title;
   $('console-more').textContent = more;
   if ($('pair').hidden === (c.state === 'code')) { $('pair').hidden = c.state !== 'code'; if (c.state === 'code') $('code').focus(); }
-  $('backup').disabled = $('open-send').disabled = c.state !== 'here' || j.running;
+  $('backup').disabled = $('open-send').disabled = c.state !== 'here' || j.running || !!upload;
   $('acts').hidden = c.state !== 'here' && c.state !== 'away';
-  $('job').hidden = !j.running;
+  $('job').hidden = !j.running && !upload;
   $('job').classList.toggle('button', !!j.button);
-  if (j.running) {
-    const doing = { backup: 'Backing up', restore: `Putting back ${j.about}`, send: `Sending ${j.about}` }[j.kind];
+  const nth = upload?.of > 1 ? ` (${upload.n} of ${upload.of})` : '';
+  if (upload && !j.running) {
+    $('job-line').textContent = `Reading ${upload.name}${nth}`;
+    $('job-more').textContent = '';
+    $('job-bar').hidden = false;
+    $('job-bar').removeAttribute('value');
+    $('stop').hidden = true;
+  } else if (j.running) {
+    const doing = { backup: 'Backing up', restore: `Putting back ${j.about}`, send: `Sending ${j.about}${nth}` }[j.kind];
     $('job-line').textContent = j.button ? 'Press X on the console' : doing;
     const bar = $('job-bar');
     bar.hidden = !!j.button;
     if (j.total) bar.value = j.bytes / j.total; else bar.removeAttribute('value');
     $('job-more').textContent = j.button
-      ? `${count(j.button.written, 'file is', 'files are')} written and ${j.button.deleted} deleted. B on the console stops it.`
+      ? `${count(j.button.written, 'file', 'files')} to write, ${j.button.deleted} to delete. B on the console stops it.`
       : j.total ? `${size(j.bytes)} of ${size(j.total)}, ${size(j.per_second)} a second` : j.line;
     $('stop').hidden = j.kind === 'restore';
   }
-  const ended = !j.running && (j.error || j.result);
+  if (trouble && trouble.job !== j.id) trouble = undefined;
+  const ended = !j.running && !upload && (trouble?.text || j.error || j.result);
   $('done').hidden = !ended;
   $('done').textContent = ended || '';
-  $('done').classList.toggle('bad', !!j.error);
+  $('done').classList.toggle('bad', !!(trouble || j.error));
+  if ($('ask').open) canPutBack();
   $('phone').hidden = !state.phone;
   if (c.state === 'unset' && !asked && !settings.console) { asked = true; openSettings(); }
 }
@@ -74,7 +85,7 @@ async function look() {
     state = await call('/api/state');
     showNow();
     const job = `${state.job.id} ${state.job.running} ${state.settings.folder}`;
-    if (job !== seenJob) { seenJob = job; await loadVersions(); }
+    if (job !== seenJob && await loadVersions()) seenJob = job;
   } catch (e) {
     $('console').textContent = 'NS2Upload is not running';
     $('console-more').textContent = 'Start it again on your computer, then this page goes on by itself.';
@@ -93,8 +104,10 @@ const what = (v) => {
   return [a, b].filter(Boolean).join(', ') + (rest.length ? `, and ${count(rest.length, 'other', 'others')}` : '');
 };
 
+const none = $('no-versions').textContent;
 async function loadVersions() {
-  versions = await call('/api/versions');
+  let why;
+  try { versions = await call('/api/versions'); } catch (e) { [versions, why] = [[], e.message]; }
   let last;
   $('versions').replaceChildren(...versions.flatMap((v) => {
     const button = el('button', { type: 'button', onclick: () => choose(v.name, true) }, el('b', {}, time(v.made)), el('span', {}, what(v)));
@@ -103,13 +116,20 @@ async function loadVersions() {
     return [head, el('li', {}, button)].filter(Boolean);
   }));
   $('no-versions').hidden = versions.length > 0;
+  $('no-versions').textContent = why || none;
+  $('no-versions').classList.toggle('error', !!why);
+  if (!versions.some((v) => v.name === chosen)) { chosen = undefined; picked = false; $('version').replaceChildren(); }
+  // The newest one, unless somebody chose another. On a narrow screen it would be far below.
+  if (!picked && versions.length && versions[0].name !== chosen && !narrow.matches) choose(versions[0].name);
   mark();
-  if (chosen && !versions.some((v) => v.name === chosen)) { chosen = undefined; }
+  return !why;
 }
+const narrow = matchMedia('(max-width: 50rem)');
 const mark = () => document.querySelectorAll('#versions button').forEach((b) => b.setAttribute('aria-current', b.dataset.name === chosen));
 
-async function choose(name, scroll) {
+async function choose(name, byHand) {
   chosen = name;
+  picked ||= !!byHand;
   mark();
   const box = $('version');
   let v;
@@ -119,17 +139,18 @@ async function choose(name, scroll) {
   }
   if (chosen !== name) return;
   const left = v.setup.reduce((n, i) => n + i.left_out.bytes, 0);
+  const lost = (kind) => v.missing.filter((m) => m.id.startsWith(kind)).map((m) => el('li', {}, el('div', { className: 'thing' }, el('div', {}, el('b', {}, m.name), el('small', {}, `Not in this backup: ${m.why}`)))));
   const missing = [left && `${size(left)} of game copies and other very big files were left out.`, v.without.length && `Also left out, as you asked: ${v.without.join(', ')}.`];
   box.replaceChildren(
     el('h2', {}, `${day(v.made)}, ${time(v.made)}`),
     el('p', {}, ['This is how the console was then. Putting something back never loses what is there now: that is backed up first.', ...missing.filter(Boolean)].join(' ')),
     el('h3', {}, 'Saves'),
-    v.saves.length ? el('ul', { className: 'things' }, ...v.saves.map((i) => save(v, i))) : el('p', {}, 'None'),
+    v.saves.length || lost('save:').length ? el('ul', { className: 'things' }, ...v.saves.map((i) => save(v, i)), ...lost('save:')) : el('p', {}, 'None'),
     el('h3', {}, 'Homebrew and settings'),
-    el('ul', { className: 'things' }, ...v.setup.map((i) => thing(v, i.folder, i.name, !i.single, i.files, i.bytes, i.old_because)),
+    el('ul', { className: 'things' }, ...v.setup.map((i) => thing(v, i.folder, i.name, !i.single, i.files, i.bytes, i.old_because)), ...lost('setup:'),
       el('li', {}, el('div', { className: 'thing' }, el('div', {}, el('b', {}, 'All of it'), el('small', {}, 'The whole setup as it was. What was added since is removed.')), el('span'), putBack(v, 'setup', 'the whole setup')))),
   );
-  if (scroll && matchMedia('(max-width: 50rem)').matches) box.scrollIntoView({ behavior: 'smooth' });
+  if (byHand && narrow.matches) box.scrollIntoView({ behavior: 'smooth' });
 }
 
 function save(v, i) {
@@ -155,7 +176,13 @@ async function expand(v, path, li, title) {
   const open = title.getAttribute('aria-expanded') === 'true';
   title.setAttribute('aria-expanded', !open);
   if (open) { li.querySelector(':scope > .things')?.remove(); return; }
-  const list = await call(`/api/files?name=${encodeURIComponent(v.name)}&path=${encodeURIComponent(path)}`);
+  li.querySelector(':scope > .error')?.remove();
+  let list;
+  try { list = await call(`/api/files?name=${encodeURIComponent(v.name)}&path=${encodeURIComponent(path)}`); } catch (e) {
+    title.setAttribute('aria-expanded', false);
+    li.append(el('p', { className: 'error' }, e.message));
+    return;
+  }
   list.sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name));
   if (title.getAttribute('aria-expanded') !== 'true') return;
   li.append(el('ul', { className: 'things' }, ...list.map((f) => thing(v, `${path}/${f.name}`, f.name, f.folder, f.files, f.bytes)), list.length ? null : el('li', {}, 'Empty')));
@@ -181,9 +208,16 @@ function dialog(box, value, act) {
   box.showModal();
 }
 
+let asking;
+function canPutBack() {
+  const { state: at, background } = state.console, here = at === 'here' && !background;
+  $('ask-more').textContent = !here ? 'Open NS2Upload on the console first.' : asking.startsWith('saves/') ? 'Close the game first.' : '';
+  $('ask').querySelector('[value=yes]').disabled = !here || state.job.running;
+}
 function ask(v, path, name) {
   $('ask-title').textContent = `Put back ${name} from ${inner(v.made)}, ${time(v.made)}?`;
-  $('ask-more').textContent = state.console.state === 'here' ? (path.startsWith('saves/') ? 'Close the game first.' : '') : 'The console is not there: open NS2Upload on it first.';
+  asking = path;
+  canPutBack();
   dialog($('ask'), 'yes', async () => {
     await call('/api/restore', { version: v.name, what: path });
     scrollTo({ top: 0, behavior: 'smooth' });
@@ -200,27 +234,35 @@ function openSettings() {
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function send(files, to) {
-  for (const f of files) {
-    const r = await fetch(`/api/send?to=${encodeURIComponent(to)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
-    const { job, error } = await r.json();
-    if (error) throw new Error(`${f.name}: ${error}`);
-    for (;;) {
-      const { job: j } = await call('/api/state');
-      if (j.id !== job || !j.running) { if (j.id === job && j.error) throw new Error(`${f.name}: ${j.error}`); break; }
-      await pause(500);
+  trouble = undefined;
+  try {
+    for (const [i, f] of files.entries()) {
+      upload = { name: f.name, n: i + 1, of: files.length };
+      showNow();
+      const r = await fetch(`/api/send?to=${encodeURIComponent(to)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
+      const { job, error } = await r.json();
+      if (error) throw new Error(`${f.name}: ${error}`);
+      for (;;) {
+        const { job: j } = await call('/api/state');
+        if (j.id !== job || !j.running) { if (j.id === job && j.error) throw new Error(j.error); break; }
+        await pause(500);
+      }
     }
-  }
+  } catch (e) { failed(e); }
+  upload = undefined;
 }
 function openSend(files) {
   if (files) $('send-files').files = files;
   dialog($('send'), 'send', async () => {
-    if (!$('send-files').files.length) throw new Error('Choose at least one file');
-    await send([...$('send-files').files], $('send-to').value);
+    const chosenFiles = [...$('send-files').files], to = $('send-to').value.trim();
+    if (!chosenFiles.length) throw new Error('Choose at least one file');
+    if (!to.startsWith('/')) throw new Error('The folder starts with /, like /switch');
     $('send-files').value = '';
+    send(chosenFiles, to); // the page shows how it goes on
   });
 }
 
-const failed = (e) => { $('done').hidden = false; $('done').classList.add('bad'); $('done').textContent = e.message; };
+const failed = (e) => { trouble = { job: state.job.id, text: e.message }; };
 $('open-settings').onclick = openSettings;
 $('open-send').onclick = () => openSend();
 $('backup').onclick = () => call('/api/backup', {}).catch(failed);
@@ -237,6 +279,8 @@ addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.class
 addEventListener('drop', (e) => {
   e.preventDefault();
   document.body.classList.remove('drop');
-  if (e.dataTransfer.files.length && !document.querySelector('dialog[open]')) openSend(e.dataTransfer.files);
+  if (!e.dataTransfer.files.length || !state || upload || document.querySelector('dialog[open]')) return;
+  if ([...e.dataTransfer.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) return failed(new Error('A browser cannot send a folder: use the command ns2 for that, or send its files.'));
+  openSend(e.dataTransfer.files);
 });
 look();

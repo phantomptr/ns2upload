@@ -69,10 +69,11 @@ impl Sent {
     }
 }
 
-/// The same source and destination always make the same job, so sending again goes on where it stopped.
-fn job_id(peer: &[u8; 32], src: &Path, dest: &str) -> [u8; 16] {
+/// The same source and destination always make the same job, so sending again goes on where it stopped. Two computers
+/// can have the same paths.
+fn job_id(me: &[u8; 32], peer: &[u8; 32], src: &Path, dest: &str) -> [u8; 16] {
     let mut h = blake3::Hasher::new();
-    for part in [&peer[..], src.as_os_str().as_encoded_bytes(), dest.as_bytes()] {
+    for part in [&me[..], &peer[..], src.as_os_str().as_encoded_bytes(), dest.as_bytes()] {
         h.update(&(part.len() as u64).to_le_bytes()).update(part);
     }
     h.finalize().as_bytes()[..16].try_into().unwrap()
@@ -101,7 +102,7 @@ pub async fn send(c: &Client, src: &Path, folder: &str) -> Res<Sent> {
         return Err(format!("{a:?} and {b:?} would be one file on the SD card, which ignores upper and lower case").into());
     }
     let _console = c.hold().await?;
-    let id = job_id(&c.paired().await?.peer_key(), &src, &dest);
+    let id = job_id(&c.me.public(), &c.paired().await?.peer_key(), &src, &dest);
     let p = push(c, Arc::new(source), files, &dest, id, single).await?;
     Ok(Sent { dest, files: p.done.files, bytes: p.done.bytes, sent: p.sent, twice: p.done.resent, seconds: p.seconds, mixed: p.mixed })
 }

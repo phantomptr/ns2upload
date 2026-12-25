@@ -44,6 +44,7 @@ pub(crate) async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manife
                     Err(SendError::Disconnected(why)) => why,
                     Err(e @ SendError::OpenTimeout(_)) => e.to_string(),
                     Err(SendError::Refused { status: status @ gen::ERR_BUSY, message }) => reason(status, message),
+                    Err(SendError::Refused { status, message }) => break Err(reason(status, message)),
                     Err(e) => break Err(e.to_string()),
                 }
             }

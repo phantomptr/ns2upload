@@ -52,7 +52,7 @@ static void on_pair_request(const char *peer, uint32_t code) {
     pthread_mutex_unlock(&g_mu);
     fprintf(stderr, "[node] a device asks to pair\n"); /* never the code: the log can be downloaded */
 }
-static void on_log(const char *msg) { fprintf(stderr, "[node] %s\n", msg); }
+static void on_log(const char *msg) { fprintf(stderr, "[ava1] %s\n", msg); }
 static void on_end(const ava1_end_t *e) {
     char line[320];
     ava1_end_format(e, line, sizeof line);
@@ -153,7 +153,7 @@ int node_start(char *why, size_t cap) {
     cfg.ping_every_ms = 2000;
     cfg.dead_after_ms = 12000;
     cfg.handshake_ms = 10000;
-    cfg.pairing_window_s = PAIRING_S;
+    cfg.pairing_window_s = g_game ? 0 : PAIRING_S; /* the plugin has nowhere to show a code */
     cfg.on_pair_request = on_pair_request;
     cfg.log = on_log;
     cfg.on_end = on_end;
@@ -246,8 +246,8 @@ void node_state(node_state_t *out) {
     if (n > 0) snprintf(out->device, sizeof out->device, "%s", on[0].name);
     out->pairing_open = ava1_server_pairing_open();
     pthread_mutex_lock(&g_mu);
-    /* A request ends with its device's session or the window: AVA1 gives an unconfirmed one 60 s. */
-    if (g_asking[0] && (n > 0 || !out->pairing_open || armTicksToNs(armGetSystemTick() - g_asked_at) > 60000000000ull))
+    /* A request ends with the window, which a device that has paired closes; AVA1 gives an unconfirmed one 60 s. */
+    if (g_asking[0] && (!out->pairing_open || armTicksToNs(armGetSystemTick() - g_asked_at) > 60000000000ull))
         g_asking[0] = 0;
     memcpy(out->asking, g_asking, sizeof out->asking);
     out->code = g_code;

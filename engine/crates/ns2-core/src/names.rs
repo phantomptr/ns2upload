@@ -15,6 +15,24 @@ pub fn refused(rel: &str) -> Option<String> {
     None
 }
 
+/// Why this computer cannot store `rel`, a path with `/` between its parts. A console takes names Windows does not.
+pub fn unstorable(rel: &str, windows: bool) -> Option<String> {
+    let bad = |part: &str| {
+        let stem = part.split('.').next().unwrap_or_default().to_ascii_uppercase();
+        let port = |s: &str| s.len() == 4 && (s.starts_with("COM") || s.starts_with("LPT")) && s.as_bytes()[3].is_ascii_digit();
+        if windows {
+            part.chars().any(|c| c < ' ' || "\\:*?\"<>|".contains(c))
+                || part.ends_with(['.', ' '])
+                || ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+                || port(&stem)
+                || part.encode_utf16().count() > 255
+        } else {
+            part.len() > 255
+        }
+    };
+    rel.split('/').find(|p| bad(p)).map(|p| format!("this computer cannot store a file named {p:?}: rename it on the console"))
+}
+
 /// The first two paths that differ on this computer but are one file on the card, which ignores case.
 pub fn clash<'a>(paths: impl Iterator<Item = &'a str>) -> Option<(&'a str, &'a str)> {
     let mut seen = HashMap::new();
@@ -51,6 +69,16 @@ mod tests {
     fn names_that_are_one_file_on_the_card() {
         assert_eq!(clash(["a/B.txt", "c", "A/b.TXT"].into_iter()), Some(("a/B.txt", "A/b.TXT")));
         assert_eq!(clash(["a", "a/b", "ab"].into_iter()), None);
+    }
+
+    #[test]
+    fn names_this_computer_refuses() {
+        let no = |s: &str, windows| unstorable(s, windows).is_some();
+        for name in ["a/b. ", "a./b", "nul.txt", "x/COM1", "12:30", &"x".repeat(256)] {
+            assert!(no(name, true), "{name}");
+        }
+        assert!(!no("nul.txt", false) && !no("a. ", false) && no(&"金".repeat(86), false));
+        assert!(!no("switch/金庸 (v1.0) [x].nro", true) && !no("console/common", true) && !no(&"金".repeat(85), false));
     }
 
     #[test]

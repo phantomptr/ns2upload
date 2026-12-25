@@ -19,7 +19,7 @@ use crate::{guard, mcp};
 type Shared = State<Arc<App>>;
 type Answer = Result<Json<Value>, Refused>;
 
-pub struct Refused(StatusCode, String);
+pub struct Refused(StatusCode, pub String);
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
         (self.0, Json(json!({ "error": self.1 }))).into_response()
@@ -88,7 +88,7 @@ async fn code(State(a): Shared, Json(c): Json<Code>) -> Answer {
 
 /// Reading some thousand file names a version takes a moment: not on the threads that answer.
 async fn load(a: &App) -> Result<Vec<Version>, Refused> {
-    let root = a.root();
+    let root = a.root()?;
     if !root.is_dir() {
         return Ok(vec![]);
     }
@@ -137,7 +137,7 @@ async fn version(State(a): Shared, Query(w): Query<Which>) -> Answer {
         })
     };
     let of = |kind: &str| v.items.iter().filter(|i| i.id.starts_with(kind)).map(item).collect::<Vec<_>>();
-    Ok(Json(json!({ "name": v.name, "made": v.made, "saves": of("save:"), "setup": of("setup:"), "without": v.without })))
+    Ok(Json(json!({ "name": v.name, "made": v.made, "saves": of("save:"), "setup": of("setup:"), "without": v.without, "missing": v.missing })))
 }
 
 /// What is directly in a folder of a version: `path` is like setup/switch.
@@ -183,9 +183,8 @@ async fn send(State(a): Shared, Query(q): Query<Send>, body: axum::body::Body) -
     if a.job.lock().unwrap().running {
         return started(Err(Busy));
     }
-    let dir = a.incoming();
-    tokio::fs::create_dir_all(&dir).await?;
-    let path = dir.join(&q.name);
+    let dir = a.incoming()?;
+    let path = dir.0.join(&q.name);
     let mut f = tokio::fs::File::create(&path).await?;
     let mut parts = body.into_data_stream();
     while let Some(part) = parts.next().await {
@@ -194,10 +193,10 @@ async fn send(State(a): Shared, Query(q): Query<Send>, body: axum::body::Body) -
             Err(e) => Err(e.to_string()),
         };
         if let Err(e) = wrote {
-            let _ = tokio::fs::remove_file(&path).await;
             return Err(Refused(StatusCode::BAD_REQUEST, format!("The file did not arrive whole: {e}")));
         }
     }
     f.flush().await?;
-    started(a.send(path, q.to, true))
+    drop(f);
+    started(a.send(path, q.to, Some(dir)))
 }

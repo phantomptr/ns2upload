@@ -117,7 +117,7 @@ Versions made this way make room (`versions::thin`): all of the last week stay, 
 
 Read-only first. The helper mounts one save read-only and shows it to AVA1 as the folder `/.ns2-saves/<id>`, so a backup is an ordinary download. The console numbers each time a game saves (its commit number), so a save that did not change is not even opened. Dates inside a save do not exist.
 
-A game's save can be unreadable while the game runs. Then the backup keeps the copy it had, says so, and tries again next time. A save can also hold folders deeper than the console lets a program open (seen in one that an exploit had written to): those are left out, counted and reported.
+A game's save can be unreadable while the game runs. Then the backup keeps the copy it had, says so, and tries again next time. Something that could not be read and has no copy is noted in the version as missing, or putting the version back would delete it. A save can also hold folders deeper than the console lets a program open (seen in one that an exploit had written to): those are left out, counted and reported.
 
 Putting one back is described below. It never makes a save the console does not have: start the game once for that.
 
@@ -134,7 +134,7 @@ Backing up only reads.
 1. Back up what is there now. If that cannot be done completely for this part, stop.
 2. Send only what differs to `/config/ns2upload/restore/new`, where it changes nothing. AVA1 verifies it.
 3. The console shows what, from when, how many files are written and deleted, and waits for X. Two minutes without an answer, or the computer gone, is a No.
-4. The console exchanges the files: all of them or none (`swap.c`). A replaced file is moved aside, not deleted. A mark on the card says that it is going on; found at the next start, it means: undo. For a save, what is replaced is copied to the card first, writing stays within the save's journal, and all of it is read back. HOME is blocked meanwhile.
+4. The console exchanges the files: all of them or none (`swap.c`). A replaced file is moved aside, not deleted. A mark on the card says that it is going on; found at the next start, it means: undo. A file on the card that somebody wrote to since stays as it is, and so does a whole save that its game wrote to: what was played is worth more than what would come back. For a save, what is replaced is copied to the card first, writing stays within the save's journal, and all of it is read back. HOME is blocked meanwhile.
 5. Back up again and compare with the version asked for.
 
 `/kaihen` can be written this way and no other. Two files are put back only when named: the helper itself, and kaiHEN's log. Files that backups leave out are never touched; where one is in the way, the restore is refused.
@@ -146,7 +146,7 @@ If the power goes in the moment `/kaihen` is being exchanged, kaiHEN may not sta
 One plain folder per version, `2026-12-23 17.05.11/`, with `saves/<user>/<title id>/`, `setup/` and `backup.json` (names, sizes, dates, BLAKE3 of every file). Any file manager opens it; nothing of ours is needed to get a file back.
 
 - An unchanged file is one file on the disk with a name in each version (a hard link; a copy where the drive has none). Files are read-only, because changing one would change it in every version.
-- A version appears under its name only when it is whole. An interrupted one stays in `.unfinished` and goes on from there.
+- A version appears under its name only when it is whole. An interrupted one stays in `.unfinished` and goes on from there, but a save it was in the middle of is read anew: its files have no dates, and the game may have saved since.
 - No new version when no contents changed; a new date alone is no change.
 - One folder holds one console's backups.
 - **It is not encrypted**, and a setup can contain console keys and passwords of other homebrew. Whoever can read the folder can read those.

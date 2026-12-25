@@ -61,6 +61,14 @@ impl Item {
     }
 }
 
+/// An item the console would not give.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub id: String,
+    pub name: String,
+    pub why: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Version {
     pub format: u32,
@@ -74,6 +82,9 @@ pub struct Version {
     /// Folders and files at the top of the card that the person asked to leave out; the next backup asks nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub without: Vec<String>,
+    /// What was on the console and could not be read, with no copy from before either. Not the same as not there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<Unread>,
     /// Nobody asked for it: `thin` may remove it when it is old.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unasked: bool,
@@ -84,7 +95,7 @@ pub struct Version {
 
 impl Version {
     pub fn new(console: String, console_name: String, firmware: String) -> Self {
-        Self { format: FORMAT, console, console_name, firmware, made: 0, items: vec![], without: vec![], unasked: false, name: String::new() }
+        Self { format: FORMAT, console, console_name, firmware, made: 0, items: vec![], without: vec![], missing: vec![], unasked: false, name: String::new() }
     }
     pub fn item(&self, id: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
@@ -94,10 +105,10 @@ impl Version {
             Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => return Ok(None),
             r => r?,
         };
-        let bad = |e: String| io::Error::other(format!("{}: {e}", dir.join(RECORD).display()));
-        let mut v: Self = serde_json::from_slice(&text).map_err(|e| bad(e.to_string()))?;
+        let bad = |kind, e: String| io::Error::new(kind, format!("{}: {e}", dir.join(RECORD).display()));
+        let mut v: Self = serde_json::from_slice(&text).map_err(|e| bad(io::ErrorKind::InvalidData, e.to_string()))?;
         if v.format != FORMAT {
-            return Err(bad("made by a newer NS2Upload".into()));
+            return Err(bad(io::ErrorKind::Unsupported, "made by a newer NS2Upload".into()));
         }
         v.name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
         Ok(Some(v))
@@ -113,17 +124,53 @@ impl Version {
     }
 }
 
+/// Removes a file or a folder, if it is there.
+pub(crate) fn remove(p: &Path) -> io::Result<()> {
+    let go = || match std::fs::symlink_metadata(p)? {
+        m if m.is_dir() => std::fs::remove_dir_all(p),
+        _ => std::fs::remove_file(p),
+    };
+    let r = match go() {
+        // On a FAT32 or exFAT drive Windows does not delete a file that is `protect`ed.
+        Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied => unprotect(p).and_then(|()| go()),
+        r => r,
+    };
+    match r {
+        // A name that cannot be is not there either.
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidFilename) => Ok(()),
+        r => r,
+    }
+}
+#[allow(clippy::permissions_set_readonly_false)] // only ever done on Windows
+fn unprotect(p: &Path) -> io::Result<()> {
+    let m = std::fs::symlink_metadata(p)?;
+    if m.is_dir() {
+        return std::fs::read_dir(p)?.try_for_each(|e| unprotect(&e?.path()));
+    }
+    let mut may = m.permissions();
+    may.set_readonly(false);
+    std::fs::set_permissions(p, may)
+}
+
 /// Every finished version in `root`, oldest first.
 pub fn all(root: &Path) -> io::Result<Vec<Version>> {
-    let mut found = vec![];
+    Ok(look(root)?.0)
+}
+/// The same, and the names of those whose record is damaged: they must not keep the others from being used.
+pub fn look(root: &Path) -> io::Result<(Vec<Version>, Vec<String>)> {
+    let (mut found, mut damaged) = (vec![], vec![]);
     for e in std::fs::read_dir(root)? {
         let e = e?;
         if e.file_type()?.is_dir() && !e.file_name().as_encoded_bytes().starts_with(b".") {
-            found.extend(Version::load(&e.path())?);
+            match Version::load(&e.path()) {
+                Err(why) if why.kind() == io::ErrorKind::InvalidData => damaged.push(e.file_name().to_string_lossy().into_owned()),
+                v => found.extend(v?),
+            }
         }
     }
     found.sort_by(|a, b| (a.made, &a.name).cmp(&(b.made, &b.name)));
-    Ok(found)
+    damaged.sort();
+    Ok((found, damaged))
 }
 
 const DAY: i64 = 24 * 60 * 60;
@@ -141,13 +188,12 @@ fn surplus(all: &[Version], now: i64) -> Vec<&Version> {
 /// Removes them. Files that other versions have as well stay there: each version has its own name for them.
 pub fn thin(root: &Path, now: i64) -> io::Result<usize> {
     let going = root.join(".removing"); // so that half a version never looks like one
-    let gone = |p: &Path| if p.exists() { std::fs::remove_dir_all(p) } else { Ok(()) };
-    gone(&going)?;
+    remove(&going)?;
     let all = all(root)?;
     let old = surplus(&all, now);
     for v in &old {
         std::fs::rename(root.join(&v.name), &going)?;
-        gone(&going)?;
+        remove(&going)?;
     }
     Ok(old.len())
 }
@@ -241,7 +287,7 @@ pub fn changes(old: Option<&Version>, new: &Version) -> Vec<Change> {
             say(How::Gone, i, Some(p));
         }
     }
-    for o in old.iter().flat_map(|v| &v.items).filter(|o| new.item(&o.id).is_none()) {
+    for o in old.iter().flat_map(|v| &v.items).filter(|o| new.item(&o.id).is_none() && !new.missing.iter().any(|m| m.id == o.id)) {
         say(How::Gone, o, None);
     }
     out
@@ -257,7 +303,7 @@ pub fn by_item(all: &[Change]) -> Vec<(String, String)> {
     }
     let line = |i: &Change| match (&i.path, i.how) {
         (None, How::New) => "new".to_string(),
-        (None, _) => "no longer on the console".into(),
+        (None, _) => "no longer in the backup".into(),
         _ => {
             let of = |how| all.iter().filter(|c| c.id == i.id && c.how == how).count();
             let parts = [(How::New, "new"), (How::Changed, "changed"), (How::Gone, "gone")];

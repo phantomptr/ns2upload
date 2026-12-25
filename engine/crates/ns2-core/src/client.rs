@@ -9,6 +9,7 @@ use ava1::peers::PeerStore;
 use ava1::send::Progress;
 use ava1::session::{connect, Session, Timing};
 use ava1::wire::Message;
+use ava1::Ava1Error;
 
 use crate::Res;
 
@@ -36,8 +37,8 @@ impl Client {
         })
     }
 
-    pub async fn session(&self) -> Result<Session, ava1::Ava1Error> {
-        connect(&self.addr, self.me.clone(), self.peers.clone(), "ns2", Timing::default()).await
+    pub async fn session(&self) -> Result<Session, Ava1Error> {
+        connect(&self.addr, self.me.clone(), self.peers.clone(), this_computer(), Timing::default()).await
     }
 
     /// A session the console has accepted. `NotPaired` when it does not know this computer: see `pair`.
@@ -49,7 +50,12 @@ impl Client {
     }
 
     pub async fn pair(&self) -> Res<Pairing> {
-        let s = self.session().await?;
+        let s = self.session().await.map_err(|e| match e {
+            Ava1Error::Io(_) | Ava1Error::Timeout | Ava1Error::Closed => {
+                format!("The console does not answer at {}. Open NS2Upload on it and compare the address on the TV", self.addr)
+            }
+            e => e.to_string(),
+        })?;
         if !s.pairing_pending() {
             return Ok(Pairing::Known(s));
         }
@@ -88,6 +94,17 @@ impl Client {
     pub(crate) fn line(&self, text: impl Into<String>) {
         (self.say)(Say::Line(text.into()));
     }
+}
+
+/// This computer's name, for the TV: several computers may ask to pair.
+fn this_computer() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let asked = || std::process::Command::new("hostname").output().ok().and_then(|o| String::from_utf8(o.stdout).ok());
+        let name = std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok()).or_else(asked);
+        let short: String = name.iter().flat_map(|n| n.trim().split('.').next()).flat_map(|n| n.chars().take(40)).collect();
+        if short.is_empty() { "NS2Upload".into() } else { short }
+    })
 }
 
 pub struct Hold {

@@ -88,7 +88,7 @@ async fn a_save_is_put_back_as_a_whole() {
     std::thread::sleep(SECOND);
     b.save(7, "Anna", 3, b"level 2");
     b.console.in_use().insert(7);
-    assert!(error(put_back(&b, &one, &save).await).contains("could not be backed up"));
+    assert!(error(put_back(&b, &one, &save).await).contains("close the game first"));
     b.console.in_use().clear();
     assert!(error(put_back(&b, &one, &format!("{save}/slot")).await).contains("as a whole"));
     b.console.forget(7);
@@ -137,4 +137,69 @@ async fn needs_the_program_with_its_button() {
     let why = error(put_back(&b, &one, "setup/switch").await);
     assert!(why.contains("open NS2Upload on the console"), "{why}");
     assert_eq!(crate::backup::history(&b.root()).unwrap().len(), 1, "refused before it did anything");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_good_save_can_be_had_back_after_a_backup_in_the_middle_of_a_game() {
+    let b = Bench::new("restore-after-game").await;
+    b.save(7, "Anna", 1, b"good");
+    let one = b.run().await.made.unwrap();
+    b.console.in_use().insert(7);
+    b.save(7, "Anna", 2, b"good");
+    let during = b.run().await;
+    assert!(during.made.is_none() && during.unread.len() == 1);
+    b.console.in_use().clear();
+    std::thread::sleep(SECOND);
+    b.save(7, "Anna", 3, b"bad");
+    let r = put_back(&b, &one, &format!("saves/Anna/{KART}")).await.unwrap();
+    assert_eq!((r.written, r.deleted), (1, 0));
+    assert_eq!(std::fs::read(b.dir.join("sd/.ns2-saves/0000000000000007/slot/a")).unwrap(), b"good");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_version_could_not_read_is_not_deleted() {
+    let b = Bench::new("restore-unread").await;
+    b.put("config/app.ini", b"mine");
+    b.put("switch/app", b"one");
+    b.console.unreadable.lock().unwrap().insert("config".into());
+    let first = b.run().await;
+    let one = first.made.unwrap();
+    b.console.unreadable.lock().unwrap().clear();
+    assert!(first.problems[0].contains("/config is not in this backup"), "{:?}", first.problems);
+    std::thread::sleep(SECOND);
+    b.put("switch/app", b"number two");
+    assert!(error(put_back(&b, &one, "setup").await).contains("/config could not be read for that backup"));
+    assert_eq!(std::fs::read(b.dir.join("sd/config/app.ini")).unwrap(), b"mine");
+    assert_eq!(put_back(&b, &one, "setup/switch").await.unwrap().written, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_version_left_out_is_not_deleted() {
+    let b = Bench::new("restore-left-out").await;
+    b.put("switch/app", b"one");
+    let big = b.dir.join("sd/switch/data");
+    std::fs::File::create(&big).unwrap().set_len(300 << 20).unwrap();
+    let one = b.run().await.made.unwrap();
+    std::thread::sleep(SECOND);
+    b.put("switch/data", b"small now");
+    b.put("switch/app", b"number two");
+    let r = put_back(&b, &one, "setup/switch").await.unwrap();
+    assert_eq!((r.written, r.deleted), (1, 0));
+    assert_eq!(std::fs::read(&big).unwrap(), b"small now");
+}
+
+#[test]
+fn in_a_save_case_counts_and_room_is_made_first() {
+    let side = |exact, files: &[(&str, &str)]| {
+        let mut s = Side { exact, ..Side::default() };
+        let entry = |(p, h): &(&str, &str)| Entry { path: p.to_string(), size: 1, mtime: 0, hash: Some(h.to_string()) };
+        s.add(&Item { files: files.iter().map(entry).collect(), ..Item::default() }, Path::new("/b"), "", &|_| true);
+        s
+    };
+    let (want, now) = ([("a", "1"), ("A", "2"), ("auto11", "3")], [("a", "8"), ("A", "9"), ("auto12", "4")]);
+    let all = |exact| steps(&side(exact, &want), &side(exact, &now), &|_| true).unwrap();
+    let put = |p: &str| Step::Put(format!("/{p}"), format!("/b/{p}").into());
+    assert_eq!(all(true), [Step::Del("/auto12".into()), put("A"), put("a"), put("auto11")]);
+    // On the card one file, and what is new is there before anything goes.
+    assert_eq!(all(false).last(), Some(&Step::Del("/auto12".into())));
 }

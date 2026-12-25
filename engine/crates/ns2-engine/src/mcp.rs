@@ -56,7 +56,7 @@ async fn call(app: &Arc<App>, name: &str, args: &Value) -> Result<Value, String>
             let (settings, console, job) = (app.settings.lock().unwrap().clone(), app.console.lock().unwrap().clone(), app.job.lock().unwrap().clone());
             Ok(json!({ "settings": settings, "console": console, "job": job }))
         }
-        "backups" => Ok(json!(summaries(app).await.map_err(|_| "the backup folder cannot be read")?)),
+        "backups" => Ok(json!(summaries(app).await.map_err(|e| e.1)?)),
         "backup" => follow(app, app.backup(false)).await,
         "restore" => {
             let r = app.restore(&arg("version")?, &arg("what")?).map_err(text)?;
@@ -66,7 +66,7 @@ async fn call(app: &Arc<App>, name: &str, args: &Value) -> Result<Value, String>
             let files = app.list(&arg("path")?).await.map_err(text)?;
             Ok(json!(files.iter().map(|(p, n)| json!({ "path": p, "bytes": n })).collect::<Vec<_>>()))
         }
-        "send" => follow(app, app.send(PathBuf::from(arg("path")?), arg("to")?, false)).await,
+        "send" => follow(app, app.send(PathBuf::from(arg("path")?), arg("to")?, None)).await,
         "stop" => app.stop().map(|()| json!("stopped")).map_err(text),
         _ => Err(format!("there is no tool {name}")),
     }
