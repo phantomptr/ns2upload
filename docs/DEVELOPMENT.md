@@ -25,7 +25,7 @@ make gen                             # after a change to schema/ns2.toml, the he
 - After a crash: hold R while starting a game and choose Start Software, never the update.
 - After a crash of the helper: `/config/ns2upload/crash.txt` has addresses; take 0x8000000 off each and give them to `make where AT="0x1af00 ..."` with the same build. When closing is stuck for 20 s it logs where every thread stands, in the same form, and ends the program.
 - `tools/cut_off.py` cuts the client off again and again; do it, then close with +, after every change to threads or saves.
-- The [console-testbed](https://github.com/phantomptr/console-testbed) repository runs the helper's source on a pretend Switch 2: power cuts before every change of the card, a full or missing card, sleep, a lost network, threads put aside at the wrong moment. Run it after every change to files, restoring or threads (needs `cargo build --release` in `engine/`; about 25 s; no console):
+- The console-testbed (a repository that is not public yet) runs the helper's source on a pretend Switch 2: power cuts before every change of the card, a full or missing card, sleep, a lost network, threads put aside at the wrong moment. Run it after every change to files, restoring or threads (needs `cargo build --release` in `engine/`; about 25 s; no console):
   `./testbed test --switch-card --ns2-source ../ns2upload --ns2 ../ns2upload/engine/target/release/ns2 --ns2upload ../ns2upload/engine/target/release/ns2upload`
   It tests the logic, not the console's own program, and says which of its rules are guesses.
 - Helper: TCP 9140. The probes answer on 9141.

@@ -1,6 +1,6 @@
 # What was tested, and how
 
-Everything here ran on one Switch 2 unless it says "pretend Switch": that is the [console-testbed](https://github.com/phantomptr/console-testbed), which runs the helper's own source on a computer.
+Everything here ran on one Switch 2 unless it says "pretend Switch": that is the console-testbed (not public yet), which runs the helper's own source on a computer.
 
 ## Helper on the Switch 2 — 2026-12-23
 
