@@ -57,6 +57,16 @@ pub struct Sent {
     pub sent: u64,
     pub twice: u64,
     pub seconds: f64,
+    /// Written to while they were read: the copies may be part old, part new.
+    pub mixed: Vec<String>,
+}
+
+impl Sent {
+    /// What to tell the person about files that changed on the way.
+    pub fn warning(&self) -> Option<String> {
+        let names = names::some(&self.mixed);
+        (!self.mixed.is_empty()).then(|| format!("These files changed while they were copied and may be part old, part new. Copy them again: {names}"))
+    }
 }
 
 /// The same source and destination always make the same job, so sending again goes on where it stopped.
@@ -93,7 +103,7 @@ pub async fn send(c: &Client, src: &Path, folder: &str) -> Res<Sent> {
     let _console = c.hold().await?;
     let id = job_id(&c.paired().await?.peer_key(), &src, &dest);
     let p = push(c, Arc::new(source), files, &dest, id, single).await?;
-    Ok(Sent { dest, files: p.done.files, bytes: p.done.bytes, sent: p.sent, twice: p.done.resent, seconds: p.seconds })
+    Ok(Sent { dest, files: p.done.files, bytes: p.done.bytes, sent: p.sent, twice: p.done.resent, seconds: p.seconds, mixed: p.mixed })
 }
 
 /// Copies a file or folder from the console into `folder`.
@@ -141,7 +151,9 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
         SendError::Refused { status, message } => reason(status, message),
         e => e.to_string(),
     })?;
-    Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent: r.bytes, twice: 0, seconds: started.elapsed().as_secs_f64() })
+    let mixed = std::mem::take(&mut *progress.changed_files.lock().unwrap()).into_iter().collect();
+    let seconds = started.elapsed().as_secs_f64();
+    Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent: r.bytes, twice: 0, seconds, mixed })
 }
 
 
@@ -160,7 +172,7 @@ mod tests {
     use std::sync::atomic::Ordering::SeqCst;
 
     use super::*;
-    use crate::stand_in::Bench;
+    use crate::stand_in::{Bench, Restless};
 
     #[tokio::test(flavor = "multi_thread")]
     async fn gets_a_file_or_a_folder_also_from_a_busy_console() {
@@ -192,5 +204,23 @@ mod tests {
             get(&b.client, &format!("/switch/{what}"), &to).await.unwrap();
         }
         assert_eq!(crate::backup::tests::tree(&to), crate::backup::tests::tree(&b.dir.join("sd/switch")));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn says_which_files_changed_on_the_way() {
+        let b = Bench::new("changed").await;
+        b.put("switch/app/big", &vec![7; 8 << 20]);
+        b.put("switch/app/other", b"holds still");
+        let to = b.dir.join("here");
+        let writer = Restless::new(b.dir.join("sd/switch/app/big"));
+        assert_eq!(get(&b.client, "/switch/app", &to).await.unwrap().mixed, ["big"]);
+        drop(writer);
+        let writer = Restless::new(to.join("app/big"));
+        let sent = send(&b.client, &to.join("app"), "/new").await.unwrap();
+        drop(writer);
+        assert!(sent.warning().unwrap().ends_with("Copy them again: big"));
+        let sent = send(&b.client, &to.join("app"), "/again").await.unwrap();
+        assert!(sent.warning().is_none());
+        assert!(std::fs::read(b.dir.join("sd/again/app/big")).unwrap() == std::fs::read(to.join("app/big")).unwrap());
     }
 }

@@ -192,11 +192,17 @@ async fn run() -> Res<()> {
                 mib(r.sent) / r.seconds,
                 mib(r.twice)
             );
+            if let Some(w) = r.warning() {
+                println!("{w}");
+            }
             Ok(())
         }
         [console, "get", path, folder] => {
             let r = transfer::get(&open(console, state).await?, path, Path::new(folder)).await?;
             println!("{}: {} files, {:.1} MiB in {:.1} s ({:.1} MiB/s)", r.dest, r.files, mib(r.bytes), r.seconds, mib(r.bytes) / r.seconds);
+            if let Some(w) = r.warning() {
+                println!("{w}");
+            }
             Ok(())
         }
         [console, "restore", path] => put_back(&open(console, state).await?, path).await,

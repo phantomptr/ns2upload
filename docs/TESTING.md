@@ -170,6 +170,16 @@ The console-testbed's Switch now starts the plugin with the console, can bring i
 - 24 of 24 tests pass, the five about start and sleep three more times.
 - Switch 2: switched on, program closed, the plugin answered; after a minute it had taken away kaiHEN's mark, so it would start with the console. `tools/cut_off.py` 14 rounds went well, the program took over, and Background was switched off again. **The console was not restarted and not put to sleep.**
 
+### AVA1 1.0.27, and a save that stayed locked — 2026-12-24
+
+AVA1 now names files that were written to while they were being copied. NS2Upload shows them after a copy in either direction, and the next backup copies such a file again. Two new PC tests write to a file all the time while it is copied.
+
+- On the card this should hardly happen: a file that a program writes to cannot be opened by another one, and the console's library asks for an open file's date only once, when it opens it (seen in its code). It helps with files sent from the computer.
+- **Found on the Switch 2 and fixed:** a backup cut off in the middle of a big save left that save "in use" for ten minutes, and the next backups went without it. The program (not the plugin) kept what was left of the transfer that long, with the file open, and the console opens no save twice. Now it lets go after a second, and opening the save waits for that. Older than this AVA1 version.
+- The pretend Switch opened a save twice and hid it; now it refuses, and dates open files as the console's library does. Its new test fails with the version before. 28 of 28 pass.
+- Switch 2, program: 9 backups cut off inside a save of 66 MB, each followed at once by another one: all complete. `tools/cut_off.py` 14 rounds, the whole card anew in 4 min 43 s, complete. A file sent and fetched is the same.
+- Switch 2, plugin: 6 of the same cuts and 14 rounds, then all saves, complete. Background was switched off again.
+
 ## The programs for other systems — 2026-12-24
 
 `release.yml` runs the PC tests on Linux (x64 and arm64), Windows and macOS, builds each program, starts it and asks it for its page.

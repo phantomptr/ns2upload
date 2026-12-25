@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::SeqCst;
 
 use super::*;
-use crate::stand_in::Bench;
+use crate::stand_in::{Bench, Restless};
 use crate::versions::How;
 
 /// Every file under `dir` and its contents.
@@ -167,4 +167,27 @@ async fn a_console_still_ending_the_last_run_is_waited_for() {
     b.console.busy.store(u64::MAX, SeqCst);
     let two = b.run().await;
     assert_eq!(two.problems, ["Kart (Anna) is the copy from before: the console is busy"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_changes_while_it_is_copied_is_named_and_copied_again() {
+    let b = Bench::new("restless").await;
+    b.put("switch/big", &noise(8 << 20, 1));
+    b.put("switch/other", b"holds still");
+    let writer = Restless::new(b.dir.join("sd/switch/big"));
+    let one = b.run().await;
+    drop(writer);
+    assert!(one.made.is_some());
+    let why = "/switch is copied, but these files changed meanwhile and may be part old, part new: big";
+    assert_eq!(one.problems, [why]);
+
+    // Size and date are those the first copy was made with, which must not pass for the same file.
+    std::thread::sleep(Duration::from_secs(1));
+    let two = b.run().await;
+    assert!(two.problems.is_empty(), "{:?}", two.problems);
+    let now = two.made.or(two.last);
+    assert!(tree(&b.at(&now, "setup/switch")) == tree(&b.dir.join("sd/switch")));
+    b.sent();
+    assert!(b.run().await.made.is_none());
+    assert!(b.sent() < 100_000, "a good copy is not made again");
 }

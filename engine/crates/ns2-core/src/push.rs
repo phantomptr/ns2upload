@@ -16,6 +16,8 @@ pub struct Pushed {
     /// What this run moved, not the job's size: a resumed job's earlier part cost no time now.
     pub sent: u64,
     pub seconds: f64,
+    /// Written to while they were read: what arrived may be part old, part new.
+    pub mixed: Vec<String>,
 }
 
 pub(crate) async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manifest>, dest: &str, id: [u8; 16], single: bool) -> Res<Pushed> {
@@ -65,5 +67,6 @@ pub(crate) async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manife
         tokio::time::sleep(Duration::from_secs(1)).await;
     };
     shown.abort();
-    Ok(Pushed { done: result?, sent: progress.bytes_sent.load(Relaxed), seconds: started.elapsed().as_secs_f64() })
+    let mixed = std::mem::take(&mut *progress.changed_files.lock().unwrap()).into_iter().collect();
+    Ok(Pushed { mixed, done: result?, sent: progress.bytes_sent.load(Relaxed), seconds: started.elapsed().as_secs_f64() })
 }
