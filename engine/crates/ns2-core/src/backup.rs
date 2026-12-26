@@ -26,7 +26,7 @@ use crate::versions::{self, changes, intact, left_out, link, place, protect, rem
 use crate::{names, Res};
 
 /// At the top of the card and not the person's: the console's own encrypted folder, and what Windows leaves.
-const NOT_OURS: [&str; 2] = ["Nintendo", "System Volume Information"];
+pub(crate) const NOT_OURS: [&str; 2] = ["Nintendo", "System Volume Information"];
 
 pub struct Outcome {
     /// The new version's name; none when nothing changed since the last one.
@@ -504,9 +504,9 @@ pub async fn backup(c: &Client, root: &Path, without: Option<Vec<String>>) -> Re
     make(c, root, without, false).await
 }
 /// The same without anybody having asked: old versions of this kind make room (`versions::thin`).
-pub async fn backup_unasked(c: &Client, root: &Path) -> Res<Outcome> {
+pub async fn backup_unasked(c: &Client, root: &Path, without: Option<Vec<String>>) -> Res<Outcome> {
     let _console = c.hold().await?;
-    make(c, root, None, true).await
+    make(c, root, without, true).await
 }
 
 pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, unasked: bool) -> Res<Outcome> {
@@ -564,7 +564,8 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
     let games = || now.items.iter().flat_map(|i| &i.left_out);
     let too_deep = now.items.iter().filter(|i| i.too_deep > 0).map(|i| (i.name.clone(), i.too_deep)).collect();
     let left_out = (games().count(), games().map(|f| f.size).sum());
-    if let (Some(last), true) = (last, changes.is_empty()) {
+    // The first one after an update of the system is a version also when no file changed: it marks the moment.
+    if let (Some(last), true) = (last.filter(|l| now.updated(l).is_empty()), changes.is_empty()) {
         // Remember the new dates and commit numbers, or the same files would be fetched every time.
         let mut l = last.clone();
         for i in &mut l.items {

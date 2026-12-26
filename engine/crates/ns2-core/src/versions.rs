@@ -91,11 +91,14 @@ pub struct Version {
     /// Its folder's name; not in the record, because people may rename it.
     #[serde(skip)]
     pub name: String,
+    /// kaiHEN's version, from its own file in this backup; empty when it is not in there.
+    #[serde(skip)]
+    pub kaihen: String,
 }
 
 impl Version {
     pub fn new(console: String, console_name: String, firmware: String) -> Self {
-        Self { format: FORMAT, console, console_name, firmware, made: 0, items: vec![], without: vec![], missing: vec![], unasked: false, name: String::new() }
+        Self { format: FORMAT, console, console_name, firmware, made: 0, items: vec![], without: vec![], missing: vec![], unasked: false, name: String::new(), kaihen: String::new() }
     }
     pub fn item(&self, id: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
@@ -111,7 +114,15 @@ impl Version {
             return Err(bad(io::ErrorKind::Unsupported, "made by a newer NS2Upload".into()));
         }
         v.name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let about = std::fs::read(dir.join("setup/kaihen/system.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        v.kaihen = about.and_then(|a| a["version"].as_str().map(|s| s.chars().take(40).collect())).unwrap_or_default();
         Ok(Some(v))
+    }
+    /// What was updated between `old` and this one: ("System", "23.0.1", "23.1.0"). What is not known is no update.
+    pub fn updated(&self, old: &Version) -> Vec<(&'static str, String, String)> {
+        let both = [("System", &old.firmware, &self.firmware), ("kaiHEN", &old.kaihen, &self.kaihen)];
+        let known = |s: &str| !s.is_empty() && s != "unknown";
+        both.into_iter().filter(|(_, a, b)| a != b && known(a) && known(b)).map(|(what, a, b)| (what, a.clone(), b.clone())).collect()
     }
     /// Whole or not at all.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
@@ -175,15 +186,17 @@ pub fn look(root: &Path) -> io::Result<(Vec<Version>, Vec<String>)> {
 
 const DAY: i64 = 24 * 60 * 60;
 /// Which automatic versions have been replaced by later ones: all of the last week stay, then the last one of each
-/// day, after two months the last one of each month. One that somebody asked for always stays, and so does the newest.
+/// day, after two months the last one of each month. One that somebody asked for always stays, and so do the newest and
+/// the last one before each update of the system or kaiHEN: that is the one to go back to.
 fn surplus(all: &[Version], now: i64) -> Vec<&Version> {
     let mut seen = std::collections::HashSet::new();
     let mut first_of_its_time = |v: &Version| {
         let t = chrono::DateTime::from_timestamp(v.made, 0).unwrap_or_default().with_timezone(&chrono::Local);
         seen.insert(t.format(if now - v.made > 60 * DAY { "%Y-%m" } else { "%Y-%m-%d" }).to_string())
     };
-    let newest_first = all.iter().rev().filter(|v| v.unasked);
-    newest_first.filter(|v| !first_of_its_time(v) && now - v.made > 7 * DAY && Some(&v.name) != all.last().map(|l| &l.name)).collect()
+    let stays = |i: usize| all.get(i + 1).is_none_or(|next| !next.updated(&all[i]).is_empty());
+    let newest_first = all.iter().enumerate().rev().filter(|(_, v)| v.unasked);
+    newest_first.filter(|(i, v)| !first_of_its_time(v) && now - v.made > 7 * DAY && !stays(*i)).map(|(_, v)| v).collect()
 }
 /// Removes them. Files that other versions have as well stay there: each version has its own name for them.
 pub fn thin(root: &Path, now: i64) -> io::Result<usize> {
@@ -333,6 +346,11 @@ mod tests {
         all.splice(1..1, (100..190).rev().map(|d| v(d, 0, true)));
         assert!((85..=87).contains(&(gone(&all).len() - 1)), "{:?}", gone(&all));
         assert!(gone(&[v(400, 0, true)]).is_empty());
+        // The last one before an update is the one to go back to.
+        let mut updated = vec![v(30, 0, true), v(30, 1, true), v(30, 2, true), v(30, 3, true)];
+        updated[..2].iter_mut().for_each(|v| v.firmware = "23.0.1".into());
+        updated[2..].iter_mut().for_each(|v| v.firmware = "23.1.0".into());
+        assert_eq!(gone(&updated), ["30 days, 2", "30 days, 0"]);
 
         let root = std::env::temp_dir().join(format!("ns2-thin-{}", std::process::id()));
         for v in [&all[0], &v(30, 0, true), &v(30, 1, true)] {

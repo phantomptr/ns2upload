@@ -1,4 +1,5 @@
 //! Files to and from the console, as they are.
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,7 +12,8 @@ use ava1::send::{Progress, SendError};
 use ava1::session::Session;
 use ava1::source::LocalSource;
 
-use crate::client::{reason, show, Client};
+use crate::client::{call, read, reason, show, Client};
+use crate::ns2_gen::{CardList, METHOD_CARD_LIST};
 use crate::push::push;
 use crate::{names, Res};
 
@@ -134,6 +136,13 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
             cancel(job).await;
             (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, flags, CREDIT).await?;
         }
+        let paths = || m.entries.iter().map(|e| e.path.as_str());
+        let twice = || names::clash(paths()).map(|(a, b)| format!("{a:?} and {b:?} would be one file on this computer"));
+        let no = paths().chain([name]).find_map(|p| names::unstorable(p, cfg!(windows)));
+        if let Some(message) = no.or_else(|| twice().filter(|_| cfg!(any(windows, target_os = "macos")))) {
+            cancel(job).await;
+            return Err(SendError::Refused { status: gen::ERR_PATH, message });
+        }
         let o = RecvOptions {
             credit: CREDIT,
             flags,
@@ -157,6 +166,39 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
     Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent: r.bytes, twice: 0, seconds, mixed })
 }
 
+/// A file or folder on the card.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Found {
+    pub name: String,
+    pub folder: bool,
+    /// How many files are in it, and their bytes. The console does not say it of what is at the top of the card.
+    pub inside: Option<(u64, u64)>,
+}
+/// What is directly in a folder of the card, folders first. At the top without what is not the person's own.
+pub async fn look(c: &Client, path: &str) -> Res<Vec<Found>> {
+    let _console = c.hold().await?;
+    let s = c.paired().await?;
+    let mut found = if path.trim_matches('/').is_empty() {
+        let card: CardList = read(&call(&s, METHOD_CARD_LIST, &[]).await?)?;
+        let ours = card.entries.into_iter().filter(|e| !crate::backup::NOT_OURS.iter().any(|n| n.eq_ignore_ascii_case(&e.name)));
+        ours.map(|e| Found { name: e.name, folder: e.folder != 0, inside: None }).collect::<Vec<_>>()
+    } else {
+        let (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, 0, 0).await?;
+        cancel(job).await;
+        let mut all = BTreeMap::<&str, (bool, u64, u64)>::new();
+        for e in &m.entries {
+            let (name, deeper) = e.path.split_once('/').map_or((e.path.as_str(), false), |(n, _)| (n, true));
+            let f = all.entry(name).or_default();
+            f.0 |= deeper || e.kind != gen::ENTRY_FILE;
+            f.1 += u64::from(e.kind == gen::ENTRY_FILE);
+            f.2 += e.size;
+        }
+        all.into_iter().map(|(name, (folder, files, bytes))| Found { name: name.into(), folder, inside: Some((files, bytes)) }).collect()
+    };
+    s.close().await;
+    found.sort_by_key(|f| (!f.folder, f.name.to_lowercase()));
+    Ok(found)
+}
 
 /// Every file in a folder of the console: its path and size.
 pub async fn list(c: &Client, path: &str) -> Res<Vec<(String, u64)>> {
@@ -205,6 +247,34 @@ mod tests {
             get(&b.client, &format!("/switch/{what}"), &to).await.unwrap();
         }
         assert_eq!(crate::backup::tests::tree(&to), crate::backup::tests::tree(&b.dir.join("sd/switch")));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn shows_what_is_on_the_card() {
+        let b = Bench::new("look").await;
+        b.put("switch/app/a.nro", b"program");
+        b.put("switch/app/data/b", b"xy");
+        b.put("switch/Z.nro", b"z");
+        b.put("Nintendo/Contents/x", b"not the person's");
+        b.put("boot.dat", b"boot");
+        let found = |name: &str, folder, inside| Found { name: name.into(), folder, inside };
+        assert_eq!(look(&b.client, "/").await.unwrap(), [found("switch", true, None), found("boot.dat", false, None)]);
+        assert_eq!(look(&b.client, "/switch").await.unwrap(), [found("app", true, Some((2, 9))), found("Z.nro", false, Some((1, 1)))]);
+        assert!(look(&b.client, "/nothing").await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_folder_sent_over_another_leaves_the_rest_of_it() {
+        let b = Bench::new("over").await;
+        b.put("switch/app/a.nro", b"old");
+        b.put("switch/app/settings.ini", b"mine");
+        let new = b.dir.join("app");
+        std::fs::create_dir_all(new.join("lib")).unwrap();
+        std::fs::write(new.join("a.nro"), b"newer").unwrap();
+        std::fs::write(new.join("lib/x"), b"x").unwrap();
+        send(&b.client, &new, "/switch").await.unwrap();
+        let on = |p: &str| std::fs::read(b.dir.join("sd/switch/app").join(p)).unwrap();
+        assert_eq!((on("a.nro"), on("settings.ini"), on("lib/x")), (b"newer".to_vec(), b"mine".to_vec(), b"x".to_vec()));
     }
 
     #[tokio::test(flavor = "multi_thread")]

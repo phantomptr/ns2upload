@@ -140,6 +140,9 @@ fn history(folder: &str, version: Option<&str>) -> Res<()> {
         for i in new.items.iter().filter(|i| i.old_because.is_some()) {
             println!("  {}: an older copy ({})", i.name, i.old_because.as_deref().unwrap_or_default());
         }
+        for (what, from, to) in old.iter().flat_map(|o| new.updated(o)) {
+            println!("  The first one after an update: {what} {from} -> {to}");
+        }
         if old.is_some() {
             print_changes(&changes(old, new));
         }

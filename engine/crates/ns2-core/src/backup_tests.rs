@@ -248,11 +248,11 @@ async fn a_backup_that_was_asked_for_stays() {
     let b = Bench::new("asked").await;
     b.save(7, "Anna", 1, b"level 1");
     let unasked = |v: usize| history(&b.root()).unwrap()[v].unasked;
-    backup_unasked(&b.client, &b.root()).await.unwrap();
+    backup_unasked(&b.client, &b.root(), None).await.unwrap();
     assert!(unasked(0));
     // Nothing changed: the backup that was asked for is the one there is.
     assert!(b.run().await.made.is_none() && !unasked(0));
-    backup_unasked(&b.client, &b.root()).await.unwrap();
+    backup_unasked(&b.client, &b.root(), None).await.unwrap();
     assert!(!unasked(0));
 }
 
@@ -304,4 +304,25 @@ async fn a_damaged_record_does_not_cost_the_other_versions() {
     std::thread::sleep(SECOND);
     let three = b.run().await;
     assert!(three.made.is_some() && three.problems[0].contains(two.made.as_ref().unwrap()), "{:?}", three.problems);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_is_a_version_of_its_own() {
+    let b = Bench::new("updated").await;
+    let system = |v: &str| *b.console.firmware.lock().unwrap() = Some(v.into());
+    system("23.0.1");
+    b.put("kaihen/system.json", br#"{"version":"20261208.1","components":[]}"#);
+    let one = b.run().await;
+    assert!(b.run().await.made.is_none());
+    system("23.1.0");
+    std::thread::sleep(SECOND);
+    let two = b.run().await;
+    assert!(two.made.is_some() && two.changes.is_empty(), "no file changed, but the system did");
+    b.put("kaihen/system.json", br#"{"version":"20261219.1","components":[]}"#);
+    std::thread::sleep(SECOND);
+    b.run().await;
+    let all = history(&b.root()).unwrap();
+    assert_eq!(all[0].name, one.made.unwrap());
+    assert_eq!(all[1].updated(&all[0]), [("System", "23.0.1".into(), "23.1.0".into())]);
+    assert_eq!(all[2].updated(&all[1]), [("kaiHEN", "20261208.1".into(), "20261219.1".into())]);
 }

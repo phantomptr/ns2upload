@@ -82,6 +82,8 @@ pub struct Console {
     pub busy: AtomicU64,
     /// What is at the top of the card and cannot be read.
     pub unreadable: Mutex<HashSet<String>>,
+    /// The version of its system, once it says one.
+    pub firmware: Mutex<Option<String>>,
     /// Names it says are at the top of the card besides those that are.
     pub also: Mutex<Vec<String>>,
 }
@@ -189,7 +191,7 @@ impl Bench {
         let rpc = Box::new(move |method, body: &[u8]| {
             let ok = |body| RpcReply { status: gen::STATUS_OK, body };
             match method {
-                gen::METHOD_NODE_INFO => ok(gen::NodeInfo { name: "Switch 2".into(), ..Default::default() }.to_bytes().unwrap()),
+                gen::METHOD_NODE_INFO => ok(gen::NodeInfo { name: "Switch 2".into(), firmware: c.firmware.lock().unwrap().clone(), ..Default::default() }.to_bytes().unwrap()),
                 ns2_gen::METHOD_CARD_LIST => {
                     let all = std::fs::read_dir(&sd).unwrap().map(|e| e.unwrap());
                     let also = c.also.lock().unwrap().iter().map(|n| CardEntry { name: n.clone(), folder: 0 }).collect::<Vec<_>>();
