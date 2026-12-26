@@ -150,7 +150,12 @@ fn exchange(sd: &Path, plan: &str, c: &Console) {
             "rmdir" => drop(std::fs::remove_dir(at(rest))),
             "put" => {
                 let (n, p) = rest.split_once(' ').unwrap();
-                std::fs::rename(sd.join("config/ns2upload/restore/new/files").join(n), at(p)).unwrap();
+                let new = sd.join("config/ns2upload/restore/new/files").join(n);
+                // The console dates a file when it writes it, so that can be the second in which the old one was written.
+                if let Ok(old) = std::fs::metadata(at(p)) {
+                    std::fs::File::options().write(true).open(&new).unwrap().set_modified(old.modified().unwrap()).unwrap();
+                }
+                std::fs::rename(new, at(p)).unwrap();
             }
             _ => panic!("{line}"),
         }

@@ -150,7 +150,7 @@ Backing up only reads.
 2. Send only what differs to `/config/ns2upload/restore/new`, where it changes nothing. AVA1 verifies it.
 3. The console shows what, from when, how many files are written and deleted, and waits for X. Two minutes without an answer, or the computer gone, is a No.
 4. The console exchanges the files: all of them or none (`swap.c`). A replaced file is moved aside, not deleted. A mark on the card says that it is going on; found at the next start, it means: undo. A file on the card that somebody wrote to since stays as it is, and so does a whole save that its game wrote to: what was played is worth more than what would come back. For a save, what is replaced is copied to the card first, writing stays within the save's journal, and all of it is read back. HOME is blocked meanwhile.
-5. Back up again and compare with the version asked for.
+5. Back up again and compare with the version asked for. What was put back is read for this whatever its date and size say: the console dates it when it writes it, which can be the second the file before it was from.
 
 `/kaihen` can be written this way and no other. Two files are put back only when named: the helper itself, and kaiHEN's log. Files that backups leave out are never touched; where one is in the way, the restore is refused.
 
@@ -197,6 +197,7 @@ The backup comes before the app because it is the reason to install it, and the 
 - 7 to 12 MiB/s here, and that is this network, not the helper: with 4 times the receive buffer and 2, 4 or 8 lanes it stays there, and OunceShell's FTP gives the same (9 up, 11 down, 11 with three at once). Others report 33 MB/s over Wi-Fi and 108 wired, so the helper's own ceiling is still unmeasured.
 - 300 small files take about 6 s on first copy; over half of that is syncing them to the card.
 - Files copied to the console get the time of copying, not their own date.
+- A backup knows a changed file by its size and its date in seconds. One that is changed twice within a second, with a backup in between and the same size, is missed until it changes again.
 - Copying from one folder of the console to another through AVA1 (`job.copy`) must stay off: the card gives every file the same inode number, which its loop check relies on.
 - AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
 - Restores are uploaded to a new folder under a new job id each time, so an interrupted upload starts over. AVA1 would allow one id that resumes; not changed yet.
