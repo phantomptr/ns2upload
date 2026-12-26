@@ -18,6 +18,7 @@ until_it() { # is there, or gone
 		sleep 0.5
 	done
 	echo "it is not $1" >&2
+	if command -v tasklist > /dev/null; then tasklist //FI "IMAGENAME eq ns2upload.exe" >&2; fi
 	return 1
 }
 says() { [[ $(ask state) == *"\"autostart\":$1"* ]] || { echo "the page does not say $1: $(ask state)" >&2; exit 1; }; }

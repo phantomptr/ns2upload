@@ -1,5 +1,5 @@
 //! Starting together with the computer: an entry of this user's own, which each system keeps in its own way.
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use ns2_core::Res;
@@ -15,6 +15,7 @@ pub struct Autostart {
 }
 
 /// Each part in quotes, as the specification of these files wants it: once for the command, once for the file.
+#[cfg_attr(windows, allow(dead_code))]
 fn desktop(command: &[String]) -> String {
     let quoted = |s: &String| {
         let s: String = s.chars().flat_map(|c| "\"`$\\".contains(c).then_some('\\').into_iter().chain([c])).collect();
@@ -23,6 +24,7 @@ fn desktop(command: &[String]) -> String {
     let command: Vec<_> = command.iter().map(quoted).collect();
     format!("[Desktop Entry]\nType=Application\nName=NS2Upload\nComment=Backs up your Switch 2\nExec={}\nTerminal=false\n", command.join(" "))
 }
+#[cfg_attr(windows, allow(dead_code))]
 fn agent(command: &[String]) -> String {
     let text = |s: &String| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let command: String = command.iter().map(|s| format!("    <string>{}</string>\n", text(s))).collect();
@@ -82,7 +84,7 @@ impl Autostart {
     }
     fn write(&self) -> Res<()> {
         let text = if cfg!(target_os = "macos") { agent(&self.command) } else { desktop(&self.command) };
-        std::fs::create_dir_all(self.file.parent().unwrap_or(Path::new("/")))?;
+        std::fs::create_dir_all(self.file.parent().ok_or("the entry has no folder")?)?;
         Ok(std::fs::write(&self.file, text)?)
     }
     fn remove(&self) -> Res<()> {
@@ -121,9 +123,17 @@ pub fn no_window() {
         #[link(name = "kernel32")]
         extern "system" {
             fn FreeConsole() -> i32;
+            fn SetStdHandle(which: u32, handle: *mut std::ffi::c_void) -> i32;
         }
-        // SAFETY: it takes nothing, and only fails when there is no window.
-        unsafe { FreeConsole() };
+        // Input, output and errors still lead to the window. Writing there would fail, and a failed `println!` ends the
+        // program; with none at all Rust writes to nowhere.
+        // SAFETY: both only change where this program's own input and output go, before anything uses them.
+        unsafe {
+            FreeConsole();
+            for which in [-10i32, -11, -12] {
+                SetStdHandle(which as u32, std::ptr::null_mut());
+            }
+        }
     }
 }
 
