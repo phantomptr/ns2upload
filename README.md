@@ -12,6 +12,7 @@ It copies your saves and your whole homebrew setup to your computer and keeps ol
 When an update or a mod breaks something, you put back the version that worked.</p>
 
 <p align="center">
+  <a href="https://ns2upload.phantomptr.com/"><img alt="Website" src="https://img.shields.io/badge/Website-364152?style=for-the-badge" height="36" /></a>
   <a href="docs/GUIDE.md"><img alt="Read the guide" src="https://img.shields.io/badge/Read_the_guide-0873AD?style=for-the-badge" height="36" /></a>
   <a href="https://discord.gg/fzK3xddtrM"><img alt="Discord" src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="36" /></a>
   <a href="docs/TESTING.md"><img alt="What was tested" src="https://img.shields.io/badge/What_was_tested-364152?style=for-the-badge" height="36" /></a>
