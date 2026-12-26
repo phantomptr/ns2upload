@@ -20,3 +20,4 @@ The plugin's start with the console and sleep on a real console, playing while a
 4. Restores that go on after `ns2upload` was closed in the middle of an upload. (A lost connection is no problem already.)
 5. Screenshots and videos in the backup.
 6. Deleting and renaming on the card from the page, with a button on the console.
+7. Another library for dates: `chrono` is no longer maintained (RUSTSEC-2026-0543, no known fault).
