@@ -233,5 +233,6 @@ The console's program got an icon and is otherwise the same to the byte: `46cf53
 - Switch 2: the top of the card and every folder in it looked at; a folder of 122 files (20 MB) sent in 3.1 s and downloaded again in 2.4 s: identical; the program with its icon installed over the old one, and the icon in the homebrew menu.
 - **Found and fixed:** a folder with 6000 files takes 7 s on the Switch 2, because the console lists all of it, and each folder inside took as long again. Now what is inside one that was just read opens at once (1 ms).
 - `tools/try_autostart.sh` on Linux: switched on, quit, started by the desktop's own launcher from a folder with a space in its name, switched off.
+- The same on Windows, on GitHub's machine. **Found and fixed:** without its window the program ended at its first message, so nothing ran after a login. The entry itself was right: only starting it showed this.
 
 Not tried: leaving out and the update mark with the Switch 2 (both do not concern the console), Safari and Firefox, a folder chosen on a phone, a real login on any system.
