@@ -16,6 +16,8 @@ It works in your browser on Windows, macOS and Linux, and needs a console runnin
 - **Ordinary files:** a backup is a folder you can open with anything. Files that did not change take no extra room.
 - **Private:** your computer and your console talk to each other and to nobody else. Backups are not encrypted, so keep the folder to yourself.
 
+Found a security problem? [Report it privately](SECURITY.md).
+
 ## For developers
 
 - `helper/`: the program for the console (C), with the kaiHEN plugin inside.

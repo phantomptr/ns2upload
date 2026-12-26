@@ -83,6 +83,10 @@ NS2Upload talks only to your console. It sends nothing to the internet.
 
 The console's log is `/config/ns2upload/log.txt` on the SD card.
 
+## I found a security problem. Where do I report it?
+
+Not in a public issue: use the [private report form](https://github.com/phantomptr/ns2upload/security/advisories/new). [How it works, and what to do without a GitHub account](https://github.com/phantomptr/ns2upload/blob/main/SECURITY.md).
+
 ## Remove it
 
 Switch Background off, then delete `switch/ns2upload.nro` and `config/ns2upload` from the SD card. On the computer delete the programs and the folder `.ns2upload` in your home folder. Your backups stay until you delete them.

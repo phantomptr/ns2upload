@@ -2,11 +2,26 @@
 
 Only the latest [release](https://github.com/phantomptr/ns2upload/releases) gets fixes.
 
-## Report a vulnerability
+## Report a security problem
 
-**Please do not open a public issue.** Use [Report a vulnerability](https://github.com/phantomptr/ns2upload/security/advisories/new) (Security tab): only you and the maintainer can see it. If you can't, ask for a private channel on the [UndefinedLab Discord](https://discord.gg/fzK3xddtrM), without details.
+**Please do not open a public issue.** Until it is fixed, others could use what you found.
 
-Say what the problem is and what it allows, how to repeat it, and which version and system you use. Never send a backup or a key. This is a free project in spare time: answers come as soon as practical.
+1. Open the [private report form](https://github.com/phantomptr/ns2upload/security/advisories/new). You need to be signed in to GitHub. Only you and the maintainer can read it.
+2. Say what the problem is and what somebody could do with it.
+3. Say how to repeat it, and which version of NS2Upload and which system you use.
+4. Send it. **Never add a backup, a key or a code from the TV.**
+
+**No GitHub account?** Say on the [UndefinedLab Discord](https://discord.gg/fzK3xddtrM) that you found a security problem in NS2Upload, and nothing else about it. You will be asked for the rest in private.
+
+**What happens next:** you get an answer in the report. When the problem is confirmed, it is fixed in a new release, and then the report is made public, with your name if you like. This is a free project in spare time, so there is no fixed time for it, but these reports come first.
+
+| Private report | Normal [issue](https://github.com/phantomptr/ns2upload/issues/new/choose) |
+|---|---|
+| Somebody gets at a console, a computer or a backup without being allowed to | Something does not work, or stops with an error |
+| Something is changed on the console without the button there | A backup or a restore fails |
+| A file or a message makes NS2Upload run or overwrite something it should not | An idea or a question |
+
+Not sure? Take the private one.
 
 ## What should hold
 
