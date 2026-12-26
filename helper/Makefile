@@ -25,9 +25,9 @@ AVA1_OBJ := $(patsubst $(AVA1)/%.c,$(BUILD)/ava1/%.o,$(AVA1_SRC))
 
 .DEFAULT_GOAL := $(BUILD)/$(NAME).nro
 
-$(BUILD)/$(NAME).nro: $(BUILD)/$(NAME).elf
+$(BUILD)/$(NAME).nro: $(BUILD)/$(NAME).elf icon.jpg
 	nacptool --create "NS2Upload" "phantomptr" "$(VERSION)" $(BUILD)/$(NAME).nacp
-	elf2nro $< $@ --nacp=$(BUILD)/$(NAME).nacp --icon=$(LIBNX)/default_icon.jpg
+	elf2nro $< $@ --nacp=$(BUILD)/$(NAME).nacp --icon=icon.jpg
 
 include plugin/plugin.mk
 

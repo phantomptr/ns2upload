@@ -174,30 +174,56 @@ pub struct Found {
     /// How many files are in it, and their bytes. The console does not say it of what is at the top of the card.
     pub inside: Option<(u64, u64)>,
 }
-/// What is directly in a folder of the card, folders first. At the top without what is not the person's own.
-pub async fn look(c: &Client, path: &str) -> Res<Vec<Found>> {
+/// Everything in a folder of the card, as the console listed it: it always lists the whole of it, some 1000 files a second.
+pub struct Tree {
+    path: String,
+    all: Vec<(String, bool, u64)>,
+}
+impl Tree {
+    /// The folder it was asked for.
+    pub fn is(&self, path: &str) -> bool {
+        self.path == path.trim_end_matches('/')
+    }
+    /// What is directly in `path`, folders first. None when that is not in this tree.
+    pub fn look(&self, path: &str) -> Option<Vec<Found>> {
+        let inside = path.trim_end_matches('/').strip_prefix(&self.path)?;
+        let inside = if inside.is_empty() { String::new() } else { format!("{}/", inside.strip_prefix('/')?) };
+        let mut found = BTreeMap::<&str, (bool, u64, u64)>::new();
+        for (path, folder, size) in &self.all {
+            let Some(rest) = path.strip_prefix(&inside).filter(|r| !r.is_empty()) else { continue };
+            let (name, deeper) = rest.split_once('/').map_or((rest, false), |(n, _)| (n, true));
+            let f = found.entry(name).or_default();
+            f.0 |= deeper || *folder;
+            f.1 += u64::from(!folder);
+            f.2 += size;
+        }
+        let is_there = inside.is_empty() || self.all.iter().any(|(p, folder, _)| p.starts_with(&inside) || *folder && *p == inside[..inside.len() - 1]);
+        let found = found.into_iter().map(|(name, (folder, files, bytes))| Found { name: name.into(), folder, inside: Some((files, bytes)) });
+        is_there.then(|| sorted(found.collect()))
+    }
+}
+fn sorted(mut all: Vec<Found>) -> Vec<Found> {
+    all.sort_by_key(|f| (!f.folder, f.name.to_lowercase()));
+    all
+}
+
+/// What is at the top of the card, without what is not the person's own.
+pub async fn top(c: &Client) -> Res<Vec<Found>> {
     let _console = c.hold().await?;
     let s = c.paired().await?;
-    let mut found = if path.trim_matches('/').is_empty() {
-        let card: CardList = read(&call(&s, METHOD_CARD_LIST, &[]).await?)?;
-        let ours = card.entries.into_iter().filter(|e| !crate::backup::NOT_OURS.iter().any(|n| n.eq_ignore_ascii_case(&e.name)));
-        ours.map(|e| Found { name: e.name, folder: e.folder != 0, inside: None }).collect::<Vec<_>>()
-    } else {
-        let (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, 0, 0).await?;
-        cancel(job).await;
-        let mut all = BTreeMap::<&str, (bool, u64, u64)>::new();
-        for e in &m.entries {
-            let (name, deeper) = e.path.split_once('/').map_or((e.path.as_str(), false), |(n, _)| (n, true));
-            let f = all.entry(name).or_default();
-            f.0 |= deeper || e.kind != gen::ENTRY_FILE;
-            f.1 += u64::from(e.kind == gen::ENTRY_FILE);
-            f.2 += e.size;
-        }
-        all.into_iter().map(|(name, (folder, files, bytes))| Found { name: name.into(), folder, inside: Some((files, bytes)) }).collect()
-    };
+    let card: CardList = read(&call(&s, METHOD_CARD_LIST, &[]).await?)?;
     s.close().await;
-    found.sort_by_key(|f| (!f.folder, f.name.to_lowercase()));
-    Ok(found)
+    let ours = card.entries.into_iter().filter(|e| !crate::backup::NOT_OURS.iter().any(|n| n.eq_ignore_ascii_case(&e.name)));
+    Ok(sorted(ours.map(|e| Found { name: e.name, folder: e.folder != 0, inside: None }).collect()))
+}
+pub async fn tree(c: &Client, path: &str) -> Res<Tree> {
+    let _console = c.hold().await?;
+    let s = c.paired().await?;
+    let (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, 0, 0).await?;
+    cancel(job).await;
+    s.close().await;
+    let all = m.entries.iter().map(|e| (e.path.clone(), e.kind != gen::ENTRY_FILE, e.size)).collect();
+    Ok(Tree { path: path.trim_end_matches('/').into(), all })
 }
 
 /// Every file in a folder of the console: its path and size.
@@ -258,9 +284,15 @@ mod tests {
         b.put("Nintendo/Contents/x", b"not the person's");
         b.put("boot.dat", b"boot");
         let found = |name: &str, folder, inside| Found { name: name.into(), folder, inside };
-        assert_eq!(look(&b.client, "/").await.unwrap(), [found("switch", true, None), found("boot.dat", false, None)]);
-        assert_eq!(look(&b.client, "/switch").await.unwrap(), [found("app", true, Some((2, 9))), found("Z.nro", false, Some((1, 1)))]);
-        assert!(look(&b.client, "/nothing").await.is_err());
+        assert_eq!(top(&b.client).await.unwrap(), [found("switch", true, None), found("boot.dat", false, None)]);
+        std::fs::create_dir(b.dir.join("sd/switch/empty")).unwrap();
+        let t = tree(&b.client, "/switch").await.unwrap();
+        let one = |n| Some((n, n));
+        assert_eq!(t.look("/switch").unwrap(), [found("app", true, Some((2, 9))), found("empty", true, one(0)), found("Z.nro", false, one(1))]);
+        assert_eq!(t.look("/switch/app/").unwrap(), [found("data", true, Some((1, 2))), found("a.nro", false, Some((1, 7)))]);
+        assert_eq!(t.look("/switch/empty").unwrap(), []);
+        assert!(t.look("/switch/ap").is_none() && t.look("/switch/app/no").is_none() && t.look("/switchx").is_none() && t.look("/").is_none());
+        assert!(tree(&b.client, "/nothing").await.is_err());
     }
 
     #[tokio::test(flavor = "multi_thread")]

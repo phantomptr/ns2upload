@@ -103,6 +103,8 @@ pub struct App {
     lots: Mutex<HashMap<u64, (Arc<Incoming>, Instant)>>,
     /// What the job of this number copied from the console, for the browser: once.
     ready: Mutex<Option<(u64, Incoming, PathBuf)>>,
+    /// The folder of the card that was read last, when, and after which job: a job may have changed it.
+    seen: Mutex<Option<(transfer::Tree, Instant, u64)>>,
     pub autostart: OnceLock<Autostart>,
     pub quit: Notify,
 }
@@ -116,6 +118,8 @@ impl Drop for Incoming {
     }
 }
 const CODE_LASTS: Duration = Duration::from_secs(60);
+/// How long what was read of the card is shown without asking again.
+const SEEN_LASTS: Duration = Duration::from_secs(5 * 60);
 /// A page that was closed in the middle sends nothing more.
 const LOT_LASTS: Duration = Duration::from_secs(60 * 60);
 
@@ -151,6 +155,7 @@ impl App {
             look: Notify::new(),
             lots: Mutex::default(),
             ready: Mutex::default(),
+            seen: Mutex::default(),
             autostart: OnceLock::new(),
             quit: Notify::new(),
         }))
@@ -467,7 +472,22 @@ impl App {
         if self.job.lock().unwrap().running {
             return Err("Wait until the console is ready with the other job".into());
         }
-        transfer::look(&self.client(None)?, path).await
+        if path.trim_matches('/').is_empty() {
+            self.seen.lock().unwrap().take();
+            return transfer::top(&self.client(None)?).await;
+        }
+        let job = self.job.lock().unwrap().id;
+        if let Some((tree, when, at)) = &*self.seen.lock().unwrap() {
+            // Not for the folder that was asked for then: somebody who closes and opens it wants to see it anew.
+            let deeper = when.elapsed() < SEEN_LASTS && *at == job && !tree.is(path);
+            if let Some(found) = deeper.then(|| tree.look(path)).flatten() {
+                return Ok(found);
+            }
+        }
+        let tree = transfer::tree(&self.client(None)?, path).await?;
+        let found = tree.look(path).unwrap_or_default();
+        *self.seen.lock().unwrap() = Some((tree, Instant::now(), job));
+        Ok(found)
     }
 
     pub async fn enter_code(&self, code: &str) -> Res<()> {

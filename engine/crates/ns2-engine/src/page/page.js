@@ -244,6 +244,8 @@ async function expandCard(path, li, title) {
   title.setAttribute('aria-expanded', !open);
   if (open) return;
   title.setAttribute('aria-busy', true);
+  const wait = el('p', { className: 'wait' }, 'Reading. Thousands of files take some seconds.');
+  const slow = setTimeout(() => li.append(wait), 700);
   try {
     const list = await cardCall(path);
     if (title.getAttribute('aria-expanded') !== 'true') return;
@@ -254,7 +256,7 @@ async function expandCard(path, li, title) {
   } catch (e) {
     title.setAttribute('aria-expanded', false);
     li.append(el('p', { className: 'error' }, e.message));
-  } finally { title.removeAttribute('aria-busy'); }
+  } finally { clearTimeout(slow); wait.remove(); title.removeAttribute('aria-busy'); }
   showNow();
 }
 

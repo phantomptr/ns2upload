@@ -78,6 +78,7 @@ label.check { display: flex; align-items: center; }
 .thing label.check { font-weight: 400; min-height: 2.75rem; cursor: pointer; }
 #open-card[aria-pressed=true] { background: color-mix(in oklab, var(--now) 16%, transparent); }
 [aria-busy=true] { opacity: .6; }
+.wait { color: var(--soft); padding: 0 0 .75rem 1.35rem; }
 .row .end { margin-left: auto; }
 .open { all: unset; cursor: pointer; font-weight: 600; }
 .open::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-right: .6rem; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate .15s; }

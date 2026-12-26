@@ -166,10 +166,19 @@ async fn shows_the_card_and_gives_what_is_on_it_to_the_browser() {
     assert_eq!(e.get("/api/card?path=/").await, json!([{ "name": "switch", "folder": true, "left_out": false }]));
     assert_eq!(e.get("/api/card?path=/switch").await, json!([{ "name": "app", "folder": true, "files": 2, "bytes": 9 }]));
 
+    // A folder in one that was just read costs no question; opened again, or after a job, it is read anew.
+    let inside = |v: &Value| v.as_array().unwrap().len();
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 2);
+    e.bench.put("switch/app/new", b"new");
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 2);
+    e.get("/api/card?path=/switch").await;
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 3);
+    std::fs::remove_file(e.bench.dir.join("sd/switch/app/new")).unwrap();
     assert_eq!(e.post("/api/get", json!({ "path": "/switch/app/金庸.txt" })).await.0, 200);
     let s = e.until("copied", |s| s["job"]["running"] == false && s["job"]["id"] == 1).await;
     assert_eq!((&s["job"]["file"], &s["job"]["error"]), (&json!("金庸.txt"), &json!(null)), "{s}");
     assert_eq!(e.take(2).await.0, 404, "another job's");
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 2, "after a job");
     let (status, named, body) = e.take(1).await;
     assert_eq!((status, &body[..]), (200, &b"text"[..]));
     assert_eq!(named, "attachment; filename*=UTF-8''%E9%87%91%E5%BA%B8%2E%74%78%74");
