@@ -1,8 +1,8 @@
 # Status
 
-2026-12-26. **Nothing is released yet.** Everything planned works on one Switch 2 (system 23.0.1, kaiHEN 20261219.1): transfers, backups with older versions, putting them back, the page with automatic backups, MCP, and the plugin. Results: [TESTING.md](TESTING.md). Known gaps: [DESIGN.md](DESIGN.md#known-gaps).
+2026-12-26. **0.0.1 is the first release.** Everything planned works on one Switch 2 (system 23.0.1, kaiHEN 20261219.1): transfers, backups with older versions, putting them back, the page with automatic backups, MCP, and the plugin. Results: [TESTING.md](TESTING.md). Known gaps: [DESIGN.md](DESIGN.md#known-gaps).
 
-## Before the first release
+## Done for the first release
 
 - [x] 2026-12-26: starting with the computer passed on Linux, Windows and macOS, without a real login.
 - [x] 2026-12-26: the SD card on the page (look, download, send whole folders), leaving folders out there, starting with the computer, updates marked between the backups. The console's program only got an icon.

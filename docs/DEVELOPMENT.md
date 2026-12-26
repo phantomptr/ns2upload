@@ -54,6 +54,6 @@ The version is in `engine/Cargo.toml` and `helper/source/node.h`, its notes in `
 1. Try it: `gh workflow run release.yml --ref <branch>` builds, tests and packs everything for every system. The files are with the run, under "release".
 2. Try the console's program from there on a console, and the pretend Switch (above).
 3. Push the tag `v<version>`. The same run then makes a **draft** release. Nobody else sees it until somebody publishes it on GitHub.
-4. With the first one published: take "Not released yet" out of README.md and add a download button.
+4. Look at the draft, then publish it: `gh release edit v<version> --draft=false`.
 
 `tools/notices.py` writes the licenses of everything inside into the downloads, and fails when a new Rust package has a license nobody has looked at. The console's program comes out the same to the last byte wherever it is built.

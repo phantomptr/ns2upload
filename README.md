@@ -12,15 +12,16 @@ It copies your saves and your whole homebrew setup to your computer and keeps ol
 When an update or a mod breaks something, you put back the version that worked.</p>
 
 <p align="center">
+  <a href="https://github.com/phantomptr/ns2upload/releases"><img alt="Download" src="https://img.shields.io/badge/Download-0873AD?style=for-the-badge" height="36" /></a>
   <a href="https://ns2upload.phantomptr.com/"><img alt="Website" src="https://img.shields.io/badge/Website-364152?style=for-the-badge" height="36" /></a>
-  <a href="docs/GUIDE.md"><img alt="Read the guide" src="https://img.shields.io/badge/Read_the_guide-0873AD?style=for-the-badge" height="36" /></a>
+  <a href="docs/GUIDE.md"><img alt="Read the guide" src="https://img.shields.io/badge/Read_the_guide-364152?style=for-the-badge" height="36" /></a>
   <a href="https://discord.gg/fzK3xddtrM"><img alt="Discord" src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="36" /></a>
   <a href="docs/TESTING.md"><img alt="What was tested" src="https://img.shields.io/badge/What_was_tested-364152?style=for-the-badge" height="36" /></a>
 </p>
 
 <p align="center">For Windows, macOS and Linux. Needs a Switch 2 with <a href="https://github.com/ouncebrew/kaihen">kaiHEN</a>.</p>
 
-> **Not released yet:** there is nothing to download so far. Tested on one Switch 2 (system 23.0.1).
+> **This is the first version.** It was tested on one Switch 2 (system 23.0.1). [What was not tried yet](CHANGELOG.md).
 
 ![The page: moments on the left, what was on the console then on the right, each with a button to put it back](docs/page.png)
 

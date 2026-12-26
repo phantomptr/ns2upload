@@ -225,7 +225,7 @@ Not tried: the Windows and macOS programs with a real console, or by a person.
 
 ## The SD card on the page, folders, updates, starting with the computer — 2026-12-26
 
-The console's program got an icon and is otherwise the same to the byte: `46cf533c…`, before `43343f57…`. On the Switch 2 is still one with an earlier drawing (`1c6e0ae4…`).
+The console's program got an icon and is otherwise the same to the byte: `46cf533c…`, before `43343f57…`. The tests on the Switch 2 up to the last one below ran with an earlier drawing (`1c6e0ae4…`).
 
 - PC tests: 45, 10 of them new: names that must not leave the folder they arrive in, a lot that is given up, a download that is fetched once, what is left out over three backups, an update without a changed file, the last backup before an update staying.
 - The .zip read back with Python's `zipfile` and `unzip`; once by hand with a file over 4 GiB and 70,000 small ones (`NS2_ZIP_BIG=1`).
@@ -236,5 +236,6 @@ The console's program got an icon and is otherwise the same to the byte: `46cf53
 - The same on Windows, on GitHub's machine. **Found and fixed:** without its window the program ended at its first message, so nothing ran after a login. The entry itself was right: only starting it showed this.
 - The same on macOS, on GitHub's machine: the system takes the launch agent, it starts the program, and switched off it no longer does.
 - **2026-12-26, found by the Mac on GitHub, fixed:** a file put back within the second in which the one before it was written, with the same size, was taken for that one. The file on the card was right, but the check said "it is not as it was" and the backup made then held the wrong one. The stand-in console now always gives a file that is put back the date of the one before, and with that the test fails everywhere without the fix. On a console a backup, an upload and a button lie between the two, so nobody is likely to have met it. With the fix: all systems on GitHub, and all of the pretend Switch's tests.
+- Switch 2, with the console's program of the release (`46cf533c…`): a folder with two files of the same size as before but other contents, backed up twice, and the first version put back. All three files on the card, and those in the backup made right after, are identical to the first version. Everything else on the card was left out of these backups.
 
-Not tried: leaving out and the update mark with the Switch 2 (both do not concern the console), Safari and Firefox, a folder chosen on a phone, a real login on any system.
+Not tried: the update mark with the Switch 2 (it does not concern the console), Safari and Firefox, a folder chosen on a phone, a real login on any system.
