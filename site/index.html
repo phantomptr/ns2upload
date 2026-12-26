@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NS2Upload: a time machine for your Switch 2</title>
+  <meta name="description" content="Backs up a Switch 2's saves and homebrew to your computer, keeps older versions, and puts back the one that worked. Needs kaiHEN. Not released yet.">
+  <link rel="canonical" href="https://ns2upload.phantomptr.com/">
+  <meta property="og:title" content="NS2Upload">
+  <meta property="og:description" content="A time machine for your Switch 2: backs up saves and homebrew, keeps older versions, and puts back the one that worked.">
+  <meta property="og:url" content="https://ns2upload.phantomptr.com/">
+  <meta property="og:image" content="https://ns2upload.phantomptr.com/assets/og.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="NS2Upload's logo beside its page with backups from several days.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="34" height="34"><span>NS2Upload</span></a>
+      <nav class="nav" aria-label="Sections">
+        <a href="#what">What it does</a>
+        <a href="#need">What you need</a>
+        <a href="#tested">What was tried</a>
+      </nav>
+      <a class="icon-btn" href="https://github.com/phantomptr/ns2upload" aria-label="NS2Upload on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a>
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark" title="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-text">
+        <p class="pill">Not released yet</p>
+        <h1>A time machine for your Switch 2.</h1>
+        <p class="lead">NS2Upload copies your saves and your whole homebrew setup to your computer and keeps older versions. When an update or a mod breaks something, you put back the version that worked.</p>
+        <p class="buttons">
+          <a class="btn primary" href="https://github.com/phantomptr/ns2upload">See it on GitHub</a>
+          <a class="btn" href="https://discord.gg/fzK3xddtrM">Follow it on Discord</a>
+        </p>
+      </div>
+      <!-- The line of moments, as in the app: coral is from before, blue is now. -->
+      <ol class="wrap rail">
+        <li class="good"><b>Thursday</b><span>Everything works</span></li>
+        <li class="update"><b>System update</b><span>Marked between the backups</span></li>
+        <li><b>Yesterday</b><span>Something is broken</span></li>
+        <li class="now"><b>Now</b><span>Thursday is back</span></li>
+      </ol>
+      <div class="wrap stage">
+        <img class="screen" src="assets/shots/home-dark.webp" data-shot="home" alt="NS2Upload's page: backups from several days on the left with a system update marked between them, and on the right what was on the console then, each save and folder with a button to put it back." width="1600" height="1000">
+      </div>
+    </section>
+
+    <section class="wrap section" id="what">
+      <h2>What it does</h2>
+      <div class="grid two">
+        <div class="card"><h3>Backs up by itself</h3><p>Each time you open NS2Upload on the console. With “Background” switched on also after you close a game, with nothing to open at all. It copies only what changed, and files that stayed the same take no extra room.</p></div>
+        <div class="card"><h3>Everything but your games</h3><p>The saves of every user, homebrew, settings, mods and kaiHEN itself. Games and copies of games stay out.</p></div>
+        <div class="card"><h3>Puts back what you choose</h3><p>A file, a folder, a save or everything. What is there now is backed up first, and the TV asks before anything changes.</p></div>
+        <div class="card"><h3>Stays with you</h3><p>Your computer and your console talk to each other and to nobody else. A backup is an ordinary folder. It is not encrypted, so keep it to yourself.</p></div>
+      </div>
+      <div class="row">
+        <div><h3>The SD card in your browser</h3><p>See what is on the card without taking it out.</p>
+          <ul><li>Send files and whole folders: drop them on the page</li><li>Download files, or a folder as one <code>.zip</code></li><li>Untick what you don't want in your backups</li></ul>
+          <p class="note">The games, names and files in the pictures are made up.</p></div>
+        <img src="assets/shots/card-dark.webp" data-shot="card" alt="The SD card view: a list of folders, each with a tick for the backups and a download button." width="1600" height="1000" loading="lazy">
+      </div>
+    </section>
+
+    <section class="wrap section" id="need">
+      <h2>What you will need</h2>
+      <ul class="grid three plain">
+        <li class="card"><h3>A Switch 2 with kaiHEN</h3><p>NS2Upload does not unlock a console and does not install games. It is a program for one that already runs <a href="https://github.com/ouncebrew/kaihen">kaiHEN</a>.</p></li>
+        <li class="card"><h3>A computer</h3><p>With Windows, macOS or Linux, in the same network as the console. You use it in your browser.</p></li>
+        <li class="card"><h3>Some room</h3><p>For your homebrew and saves, once. Later backups only add what changed.</p></li>
+      </ul>
+    </section>
+
+    <section class="wrap section" id="tested">
+      <h2>What was tried on a real Switch 2</h2>
+      <p class="intro">So far it ran on one console, with system 23.0.1. The <a href="https://github.com/phantomptr/ns2upload/blob/main/docs/TESTING.md">full list</a> has every test and what went wrong on the way.</p>
+      <div class="grid two">
+        <div class="card"><h3>Works there</h3><ul class="yes"><li>Backing up all saves and homebrew, also after a game was closed</li><li>Putting back a file, a folder and a save</li><li>Sending files and folders, and downloading them</li><li>Going on after the connection broke</li></ul></div>
+        <div class="card"><h3>Not tried yet</h3><ul class="no"><li>Starting with the console, and going on after sleep</li><li>Playing while a backup runs</li><li>The power going out while something is put back</li><li>Handheld mode, and a wired connection</li><li>The Windows and macOS programs with a console</li><li>A real phone</li></ul></div>
+      </div>
+    </section>
+
+    <section class="wrap section" id="more">
+      <h2>More</h2>
+      <div class="grid three">
+        <a class="card link" href="https://github.com/phantomptr/ns2upload/blob/main/docs/GUIDE.md"><h3>Read the guide</h3><p>How it will work, step by step.</p></a>
+        <a class="card link" href="https://discord.gg/fzK3xddtrM"><h3>UndefinedLab on Discord</h3><p>Questions, ideas and news.</p></a>
+        <a class="card link" href="https://github.com/phantomptr/ns2upload/blob/main/SECURITY.md"><h3>Found a security problem?</h3><p>How to report it in private.</p></a>
+      </div>
+      <p class="note">Another console? There is <a href="https://ps5upload.phantomptr.com/">PS5Upload</a>, <a href="https://ps4upload.phantomptr.com/">PS4Upload</a> and <a href="https://ps3upload.phantomptr.com/">PS3Upload</a>.</p>
+    </section>
+  </main>
+
+  <footer class="foot"><div class="wrap">
+    <p>Made by <a href="https://phantomptr.com/">PhantomPtr</a>. Free software under the GPL-3.0. Not affiliated with Nintendo.</p>
+    <p>Free, with no warranty: use it at your own risk. This site uses no cookies and does not track visits.</p>
+  </div></footer>
+</body>
+</html>
