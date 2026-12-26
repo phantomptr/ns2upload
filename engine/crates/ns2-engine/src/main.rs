@@ -1,11 +1,13 @@
 //! `ns2upload`: a page in the browser for everything NS2Upload does, automatic backups while it runs, and MCP
 //! at /mcp. Only this computer can open it, unless it is started with --lan; then a key is needed.
 mod app;
+mod autostart;
 mod guard;
 mod mcp;
 #[cfg(test)]
 mod tests;
 mod web;
+mod zip;
 
 use std::io::{ErrorKind, IsTerminal, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
@@ -16,13 +18,14 @@ use app::App;
 use ns2_core::Res;
 
 const PORT: u16 = 19410;
-const USAGE: &str = "usage: ns2upload [--state <folder>] [--port <number>] [--lan] [--no-open]
+const USAGE: &str = "usage: ns2upload [--state <folder>] [--port <number>] [--lan] [--no-open] [--background]
 
 Opens NS2Upload's page in your browser. It backs up the console by itself each time NS2Upload is opened there.
 
-  --lan       other devices in your network, like a phone, can open it too, with the link it prints
-  --no-open   does not open the browser
-  --state     where the settings and this computer's key are (~/.ns2upload)";
+  --lan         other devices in your network, like a phone, can open it too, with the link it prints
+  --no-open     does not open the browser
+  --background  as it starts with the computer: no browser and no window. Quit in the page's settings ends it
+  --state       where the settings and this computer's key are (~/.ns2upload)";
 
 /// This computer's address in the home network. Nothing is sent: connecting a UDP socket only picks a route.
 fn lan_address() -> Option<IpAddr> {
@@ -45,16 +48,29 @@ fn running(port: u16) -> bool {
 
 async fn run() -> Res<()> {
     let mut args = std::env::args().skip(1);
-    let (mut state, mut port, mut lan, mut open) = (None, PORT, false, true);
+    let (mut state, mut port, mut lan, mut open, mut window) = (None, PORT, false, true, true);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--state" => state = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--port" => port = args.next().and_then(|p| p.parse().ok()).ok_or(USAGE)?,
             "--lan" => lan = true,
             "--no-open" => open = false,
+            "--background" => (open, window) = (false, false),
             _ => return Err(USAGE.into()),
         }
     }
+    if !window {
+        autostart::no_window();
+    }
+    // The same again, for when the computer starts.
+    let mut command = vec![std::env::current_exe()?.display().to_string(), "--background".into()];
+    if let Some(s) = &state {
+        command.extend(["--state".into(), std::path::absolute(s)?.display().to_string()]);
+    }
+    if port != PORT {
+        command.extend(["--port".into(), port.to_string()]);
+    }
+    command.extend(lan.then(|| "--lan".into()));
     let state = match state {
         Some(s) => s,
         None => std::env::home_dir().ok_or("no home folder: use --state")?.join(".ns2upload"),
@@ -72,6 +88,10 @@ async fn run() -> Res<()> {
         Err(e) => return Err(format!("port {port}: {e}. Is NS2Upload running already? Else choose another with --port").into()),
     };
     let app = App::new(state, lan)?;
+    if let Some(a) = autostart::Autostart::new(command) {
+        let _ = app.autostart.set(a);
+        app.renew_autostart();
+    }
     let key = app.key.as_ref().map(|k| format!("?key={k}")).unwrap_or_default();
     let here = format!("http://localhost:{port}/{key}");
     println!("NS2Upload: {here}");
@@ -88,8 +108,10 @@ async fn run() -> Res<()> {
     }
     tokio::spawn(app::watch(app.clone()));
     tokio::select! {
-        r = axum::serve(listener, web::router(app)) => Ok(r?),
+        r = axum::serve(listener, web::router(app.clone())) => Ok(r?),
         _ = tokio::signal::ctrl_c() => Ok(()),
+        // The page is still to hear that it worked.
+        () = async { app.quit.notified().await; tokio::time::sleep(Duration::from_millis(300)).await } => Ok(()),
     }
 }
 

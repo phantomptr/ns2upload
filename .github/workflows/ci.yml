@@ -31,6 +31,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - run: cargo test --manifest-path engine/Cargo.toml --workspace --locked --no-fail-fast
+      - run: cargo build --manifest-path engine/Cargo.toml --locked && tools/try_autostart.sh engine/target/debug/ns2upload.exe
+        shell: bash
   console:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

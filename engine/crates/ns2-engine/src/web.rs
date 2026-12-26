@@ -1,5 +1,6 @@
 //! The page and the calls it makes.
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
@@ -8,10 +9,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{middleware, Json, Router};
 use futures_util::StreamExt;
+use ns2_core::names;
 use ns2_core::versions::{all, by_item, changes, Item, Version};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::app::{App, Busy, Settings};
 use crate::{guard, mcp};
@@ -54,7 +56,16 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/version", get(version))
         .route("/api/files", get(files))
         .route("/api/restore", post(restore))
-        .route("/api/send", post(send).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/api/incoming", post(|State(a): Shared| async move { Answer::Ok(Json(json!({ "lot": a.new_lot()? }))) }))
+        .route("/api/incoming/file", post(incoming).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/api/incoming/drop", post(|State(a): Shared, Json(l): Json<Lot>| async move { a.drop_lot(l.lot); Answer::Ok(Json(json!({}))) }))
+        .route("/api/send", post(|State(a): Shared, Json(l): Json<Lot>| async move { started(a.send_lot(l.lot, l.to)?) }))
+        .route("/api/card", get(card))
+        .route("/api/get", post(|State(a): Shared, Json(p): Json<OnCard>| async move { started(a.get(p.path)?) }))
+        .route("/api/ready", get(ready))
+        .route("/api/leave-out", post(leave_out))
+        .route("/api/autostart", post(|State(a): Shared, Json(s): Json<Switch>| async move { a.start_with_computer(s.on)?; Answer::Ok(Json(json!({}))) }))
+        .route("/api/quit", post(|State(a): Shared| async move { a.end()?; Answer::Ok(Json(json!({}))) }))
         .route("/mcp", post(mcp::answer))
         .layer(middleware::from_fn_with_state(app.clone(), guard::guard))
         .with_state(app)
@@ -62,7 +73,9 @@ pub fn router(app: Arc<App>) -> Router {
 
 async fn state(State(a): Shared) -> Json<Value> {
     let (settings, console, job) = (a.settings.lock().unwrap().clone(), a.console.lock().unwrap().clone(), a.job.lock().unwrap().clone());
-    Json(json!({ "engine": env!("CARGO_PKG_VERSION"), "settings": settings, "console": console, "job": job, "phone": a.phone.get() }))
+    // None: this system cannot start it with the computer.
+    let autostart = a.autostart.get().map(|s| s.is_on());
+    Json(json!({ "engine": env!("CARGO_PKG_VERSION"), "settings": settings, "console": console, "job": job, "phone": a.phone.get(), "autostart": autostart }))
 }
 
 async fn phone(State(a): Shared) -> Response {
@@ -100,6 +113,8 @@ pub fn summary(old: Option<&Version>, v: &Version) -> Value {
         "name": v.name,
         "made": v.made,
         "firmware": v.firmware,
+        "kaihen": v.kaihen,
+        "updated": old.map(|o| v.updated(o)).unwrap_or_default(),
         "saves": v.items.iter().filter(|i| i.id.starts_with("save:")).count(),
         "bytes": v.items.iter().map(Item::bytes).sum::<u64>(),
         // Everything is new in the first one: that says nothing.
@@ -171,32 +186,96 @@ async fn restore(State(a): Shared, Json(r): Json<Restore>) -> Answer {
 }
 
 #[derive(Deserialize)]
-struct Send {
+struct Lot {
+    lot: u64,
+    #[serde(default)]
     to: String,
-    name: String,
 }
-/// A file from the browser: kept here until it is whole, then sent to the console.
-async fn send(State(a): Shared, Query(q): Query<Send>, body: axum::body::Body) -> Answer {
-    if q.name.is_empty() || q.name.starts_with('.') || q.name.contains(['/', '\\', ':']) {
-        return Err(Refused(StatusCode::BAD_REQUEST, "The console cannot have a file of that name".into()));
+#[derive(Deserialize)]
+struct Switch {
+    on: bool,
+}
+#[derive(Deserialize)]
+struct OnCard {
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct Arriving {
+    lot: u64,
+    /// With the folders it is in: "app/lib/x".
+    path: String,
+}
+/// A file from the browser: kept here until all of its lot are whole, then sent to the console.
+async fn incoming(State(a): Shared, Query(q): Query<Arriving>, body: axum::body::Body) -> Answer {
+    let bad = |why: String| Refused(StatusCode::BAD_REQUEST, why);
+    if q.path.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return Err(bad("The console cannot have a file of that name".into()));
     }
-    if a.job.lock().unwrap().running {
-        return started(Err(Busy));
+    if let Some(why) = names::refused(&q.path).or_else(|| names::unstorable(&q.path, cfg!(windows))) {
+        return Err(bad(why));
     }
-    let dir = a.incoming()?;
-    let path = dir.0.join(&q.name);
-    let mut f = tokio::fs::File::create(&path).await?;
+    let lot = a.lot(q.lot).ok_or_else(|| bad("It took too long: send the files again".into()))?;
+    let path = lot.0.join(&q.path);
+    tokio::fs::create_dir_all(path.parent().unwrap_or(&lot.0)).await?;
+    let mut f = tokio::fs::File::create_new(&path).await.map_err(|e| bad(format!("{}: {e}", q.path)))?;
     let mut parts = body.into_data_stream();
     while let Some(part) = parts.next().await {
-        let wrote = match part {
-            Ok(p) => f.write_all(&p).await.map_err(|e| e.to_string()),
-            Err(e) => Err(e.to_string()),
-        };
-        if let Err(e) = wrote {
-            return Err(Refused(StatusCode::BAD_REQUEST, format!("The file did not arrive whole: {e}")));
-        }
+        let part = part.map_err(|e| bad(format!("The file did not arrive whole: {e}")))?;
+        f.write_all(&part).await?;
     }
     f.flush().await?;
-    drop(f);
-    started(a.send(path, q.to, Some(dir)))
+    Ok(Json(json!({})))
+}
+
+/// What is in a folder of the card.
+async fn card(State(a): Shared, Query(p): Query<OnCard>) -> Answer {
+    let found = a.look_at(&p.path).await?;
+    let top = p.path.trim_matches('/').is_empty();
+    let without = if top { tokio::task::spawn_blocking(move || a.without()).await?? } else { vec![] };
+    let list = found.iter().map(|f| {
+        let mut one = json!({ "name": f.name, "folder": f.folder });
+        if let Some((files, bytes)) = f.inside {
+            (one["files"], one["bytes"]) = (json!(files), json!(bytes));
+        }
+        if top {
+            one["left_out"] = json!(without.iter().any(|n| n.eq_ignore_ascii_case(&f.name)));
+        }
+        one
+    });
+    Ok(Json(json!(list.collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+struct LeaveOut {
+    name: String,
+    out: bool,
+}
+async fn leave_out(State(a): Shared, Json(l): Json<LeaveOut>) -> Answer {
+    tokio::task::spawn_blocking(move || a.leave_out(&l.name, l.out)).await??;
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct Ready {
+    job: u64,
+}
+/// The file that `/api/get` made, once. It is removed when it has gone out, or when the browser gave up.
+async fn ready(State(a): Shared, Query(r): Query<Ready>) -> Result<Response, Refused> {
+    let gone = || Refused(StatusCode::NOT_FOUND, "That file is not here any more: download it again".into());
+    let (dir, path): (_, PathBuf) = a.take_ready(r.job).ok_or_else(gone)?;
+    let f = tokio::fs::File::open(&path).await?;
+    let size = f.metadata().await?.len();
+    let name: String = path.file_name().unwrap_or_default().as_encoded_bytes().iter().map(|b| format!("%{b:02X}")).collect();
+    let parts = futures_util::stream::try_unfold((f, dir), |(mut f, dir)| async move {
+        let mut b = Vec::with_capacity(256 << 10);
+        let n = f.read_buf(&mut b).await?;
+        Ok::<_, std::io::Error>((n > 0).then_some((b, (f, dir))))
+    });
+    let headers = [
+        (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+        (header::CONTENT_LENGTH, size.to_string()),
+        (header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{name}")),
+    ];
+    Ok((headers, axum::body::Body::from_stream(parts)).into_response())
 }
