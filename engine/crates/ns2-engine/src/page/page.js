@@ -29,7 +29,9 @@ const day = (s) => {
 };
 
 let state, versions = [], chosen, picked = false, seenJob, asked = false;
-let upload; // a file on its way from this browser: { name, n, of }
+let upload; // files on their way from this browser: { name, bytes, of }
+let onCard = false; // the right side shows the SD card, not a backup
+let wanted; // the job that copies something for this browser
 let trouble; // what went wrong here, shown until the next job
 
 // ---- now: the console and the running job
@@ -48,19 +50,20 @@ function showNow() {
   $('console').textContent = title;
   $('console-more').textContent = more;
   if ($('pair').hidden === (c.state === 'code')) { $('pair').hidden = c.state !== 'code'; if (c.state === 'code') $('code').focus(); }
-  $('backup').disabled = $('open-send').disabled = c.state !== 'here' || j.running || !!upload;
+  const free = c.state === 'here' && !j.running && !upload;
+  $('backup').disabled = $('open-send').disabled = $('open-card').disabled = !free;
+  document.querySelectorAll('#version .card button:not(.open), #version .card input').forEach((b) => { b.disabled = !free; });
   $('acts').hidden = c.state !== 'here' && c.state !== 'away';
   $('job').hidden = !j.running && !upload;
   $('job').classList.toggle('button', !!j.button);
-  const nth = upload?.of > 1 ? ` (${upload.n} of ${upload.of})` : '';
   if (upload && !j.running) {
-    $('job-line').textContent = `Reading ${upload.name}${nth}`;
-    $('job-more').textContent = '';
+    $('job-line').textContent = `Reading ${upload.name}`;
+    $('job-more').textContent = `${size(upload.bytes)} of ${size(upload.of)}`;
     $('job-bar').hidden = false;
-    $('job-bar').removeAttribute('value');
-    $('stop').hidden = true;
+    $('job-bar').value = upload.of ? upload.bytes / upload.of : 1;
+    $('stop').hidden = false;
   } else if (j.running) {
-    const doing = { backup: 'Backing up', restore: `Putting back ${j.about}`, send: `Sending ${j.about}${nth}` }[j.kind];
+    const doing = { backup: 'Backing up', restore: `Putting back ${j.about}`, send: `Sending ${j.about}`, get: `Copying ${j.about}` }[j.kind];
     $('job-line').textContent = j.button ? 'Press X on the console' : doing;
     const bar = $('job-bar');
     bar.hidden = !!j.button;
@@ -75,6 +78,10 @@ function showNow() {
   $('done').hidden = !ended;
   $('done').textContent = ended || '';
   $('done').classList.toggle('bad', !!(trouble || j.error));
+  if (wanted === j.id && !j.running) {
+    wanted = undefined;
+    if (j.file) el('a', { href: `/api/ready?job=${j.id}`, download: j.file }).click();
+  }
   if ($('ask').open) canPutBack();
   $('phone').hidden = !state.phone;
   if (c.state === 'unset' && !asked && !settings.console) { asked = true; openSettings(); }
@@ -100,6 +107,7 @@ async function look() {
 const inner = (s) => /^(Today|Yesterday)$/.test(day(s)) ? day(s).toLowerCase() : day(s);
 const what = (v) => {
   if (v.first) return `The first one: ${count(v.saves, 'save', 'saves')}, ${size(v.bytes)}`;
+  if (!v.changes.length) return 'No file changed';
   const [a, b, ...rest] = v.changes.map(([item, how]) => `${item}: ${how}`);
   return [a, b].filter(Boolean).join(', ') + (rest.length ? `, and ${count(rest.length, 'other', 'others')}` : '');
 };
@@ -113,22 +121,24 @@ async function loadVersions() {
     const button = el('button', { type: 'button', onclick: () => choose(v.name, true) }, el('b', {}, time(v.made)), el('span', {}, what(v)));
     button.dataset.name = v.name;
     const head = day(v.made) !== last && el('li', { className: 'day' }, last = day(v.made));
-    return [head, el('li', {}, button)].filter(Boolean);
+    // The newest is at the top: an update stands below the first backup after it, and above the last one before.
+    const update = v.updated.map(([name, from, to]) => el('li', { className: 'update' }, el('b', {}, `${name} ${to}`), el('span', {}, `Updated from ${from}. The backup below is the last one before.`)));
+    return [head, el('li', {}, button), ...update].filter(Boolean);
   }));
   $('no-versions').hidden = versions.length > 0;
   $('no-versions').textContent = why || none;
   $('no-versions').classList.toggle('error', !!why);
-  if (!versions.some((v) => v.name === chosen)) { chosen = undefined; picked = false; $('version').replaceChildren(); }
+  if (!onCard && !versions.some((v) => v.name === chosen)) { chosen = undefined; picked = false; $('version').replaceChildren(); }
   // The newest one, unless somebody chose another. On a narrow screen it would be far below.
-  if (!picked && versions.length && versions[0].name !== chosen && !narrow.matches) choose(versions[0].name);
+  if (!picked && !onCard && versions.length && versions[0].name !== chosen && !narrow.matches) choose(versions[0].name);
   mark();
   return !why;
 }
 const narrow = matchMedia('(max-width: 50rem)');
-const mark = () => document.querySelectorAll('#versions button').forEach((b) => b.setAttribute('aria-current', b.dataset.name === chosen));
+const mark = () => { $('open-card').setAttribute('aria-pressed', onCard); document.querySelectorAll('#versions button').forEach((b) => b.setAttribute('aria-current', b.dataset.name === chosen)); };
 
 async function choose(name, byHand) {
-  chosen = name;
+  [chosen, onCard] = [name, false];
   picked ||= !!byHand;
   mark();
   const box = $('version');
@@ -138,12 +148,14 @@ async function choose(name, byHand) {
     return;
   }
   if (chosen !== name) return;
+  const about = versions.find((o) => o.name === name);
+  const system = [about?.firmware && `System ${about.firmware}`, about?.kaihen && `kaiHEN ${about.kaihen}`].filter(Boolean).join(', ');
   const left = v.setup.reduce((n, i) => n + i.left_out.bytes, 0);
   const lost = (kind) => v.missing.filter((m) => m.id.startsWith(kind)).map((m) => el('li', {}, el('div', { className: 'thing' }, el('div', {}, el('b', {}, m.name), el('small', {}, `Not in this backup: ${m.why}`)))));
-  const missing = [left && `${size(left)} of game copies and other very big files were left out.`, v.without.length && `Also left out, as you asked: ${v.without.join(', ')}.`];
+  const missing = [left && `${size(left)} of game copies and other very big files were left out.`, v.without.length && `Left out, as you asked: ${v.without.join(', ')}.`];
   box.replaceChildren(
     el('h2', {}, `${day(v.made)}, ${time(v.made)}`),
-    el('p', {}, ['This is how the console was then. Putting something back never loses what is there now: that is backed up first.', ...missing.filter(Boolean)].join(' ')),
+    el('p', {}, [system && `${system}.`, 'This is how the console was then. Putting something back never loses what is there now: that is backed up first.', ...missing].filter(Boolean).join(' ')),
     el('h3', {}, 'Saves'),
     v.saves.length || lost('save:').length ? el('ul', { className: 'things' }, ...v.saves.map((i) => save(v, i)), ...lost('save:')) : el('p', {}, 'None'),
     el('h3', {}, 'Homebrew and settings'),
@@ -194,6 +206,65 @@ const putBack = (v, path, name) => {
   return b;
 };
 
+// ---- now, on the card
+
+const cardCall = (path) => call(`/api/card?path=${encodeURIComponent(path)}`);
+async function showCard() {
+  [onCard, chosen] = [true, undefined];
+  mark();
+  const box = $('version'), list = el('div', { className: 'card' }, el('p', {}, 'Asking the console'));
+  box.replaceChildren(el('h2', {}, 'On the SD card now'),
+    el('p', {}, 'Download copies something to this device; a folder comes as one .zip file. The ticks say what is in the next backups. Saves always are, games never.'), list);
+  if (narrow.matches) box.scrollIntoView({ behavior: 'smooth' });
+  try {
+    const found = await cardCall('/');
+    list.replaceChildren(el('ul', { className: 'things' }, ...found.map((f) => onCardNow(`/${f.name}`, f))));
+  } catch (e) { list.replaceChildren(el('p', { className: 'error' }, e.message)); }
+  showNow();
+}
+
+function onCardNow(path, f) {
+  const li = el('li');
+  const title = f.folder ? el('button', { type: 'button', className: 'open', onclick: () => expandCard(path, li, title) }, f.name) : el('b', {}, f.name);
+  if (f.folder) { title.setAttribute('aria-expanded', false); title.dataset.path = path; }
+  const tick = f.left_out !== undefined && el('input', { type: 'checkbox', checked: !f.left_out, onchange: async () => {
+    try { await call('/api/leave-out', { name: f.name, out: !tick.checked }); } catch (e) { tick.checked = !tick.checked; failed(e); }
+  } });
+  const much = f.bytes === undefined ? null : f.folder ? `${count(f.files, 'file', 'files')}, ${size(f.bytes)}` : size(f.bytes);
+  const get = el('button', { type: 'button', className: 'quiet', onclick: () => download(path) }, 'Download');
+  get.setAttribute('aria-label', `Download ${path}`);
+  li.append(el('div', { className: 'thing' }, el('div', {}, title),
+    tick ? el('label', { className: 'check size' }, tick, 'Back up') : el('span', { className: 'size' }, much), get));
+  return li;
+}
+
+async function expandCard(path, li, title) {
+  const open = title.getAttribute('aria-expanded') === 'true';
+  li.querySelectorAll(':scope > .things, :scope > .error').forEach((e) => e.remove());
+  title.setAttribute('aria-expanded', !open);
+  if (open) return;
+  title.setAttribute('aria-busy', true);
+  const wait = el('p', { className: 'wait' }, 'Reading. Thousands of files take some seconds.');
+  const slow = setTimeout(() => li.append(wait), 700);
+  try {
+    const list = await cardCall(path);
+    if (title.getAttribute('aria-expanded') !== 'true') return;
+    const here = el('button', { type: 'button', className: 'quiet', onclick: () => openSend([], path) }, 'Send files here');
+    here.setAttribute('aria-label', `Send files to ${path}`);
+    li.append(el('ul', { className: 'things' }, ...list.map((f) => onCardNow(`${path}/${f.name}`, f)),
+      el('li', {}, el('div', { className: 'thing' }, el('div', {}, list.length ? '' : 'Empty'), el('span'), here))));
+  } catch (e) {
+    title.setAttribute('aria-expanded', false);
+    li.append(el('p', { className: 'error' }, e.message));
+  } finally { clearTimeout(slow); wait.remove(); title.removeAttribute('aria-busy'); }
+  showNow();
+}
+
+async function download(path) {
+  trouble = undefined;
+  try { wanted = (await call('/api/get', { path })).job; } catch (e) { failed(e); }
+}
+
 // ---- dialogs. One that fails stays open and says why.
 
 function dialog(box, value, act) {
@@ -225,48 +296,105 @@ function ask(v, path, name) {
 }
 
 function openSettings() {
-  const s = state.settings;
+  const { settings: s, autostart } = state;
   $('set-console').value = s.console;
   $('set-folder').value = s.folder;
   $('set-auto').checked = s.auto;
-  dialog($('settings'), 'save', () => call('/api/settings', { console: $('set-console').value, folder: $('set-folder').value, auto: $('set-auto').checked }));
+  $('autostart').hidden = autostart === null;
+  $('set-autostart').checked = !!autostart;
+  dialog($('settings'), 'save', async () => {
+    await call('/api/settings', { console: $('set-console').value, folder: $('set-folder').value, auto: $('set-auto').checked });
+    if (autostart !== null && $('set-autostart').checked !== autostart) await call('/api/autostart', { on: $('set-autostart').checked });
+  });
 }
+$('quit').onclick = async () => {
+  try { await call('/api/quit', {}); $('settings').close(); } catch (e) { $('settings').querySelector('.error').textContent = e.message; }
+};
 
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// What a computer leaves in folders, and nobody wants on a console.
+const clutter = /(^|\/)(\.DS_Store|\._[^/]*|Thumbs\.db|desktop\.ini)$/i;
+// Sends them together: [{ path: 'app/lib/x', file }].
 async function send(files, to) {
   trouble = undefined;
+  files = files.filter((f) => !clutter.test(f.path));
+  const stop = new AbortController();
+  let lot;
   try {
-    for (const [i, f] of files.entries()) {
-      upload = { name: f.name, n: i + 1, of: files.length };
-      showNow();
-      const r = await fetch(`/api/send?to=${encodeURIComponent(to)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
-      const { job, error } = await r.json();
-      if (error) throw new Error(`${f.name}: ${error}`);
-      for (;;) {
-        const { job: j } = await call('/api/state');
-        if (j.id !== job || !j.running) { if (j.id === job && j.error) throw new Error(j.error); break; }
-        await pause(500);
+    if (!files.length) throw new Error('There is nothing to send in there');
+    upload = { name: files[0].path, bytes: 0, of: files.reduce((n, f) => n + f.file.size, 0), stop };
+    showNow();
+    ({ lot } = await call('/api/incoming', {}));
+    const waiting = [...files];
+    // A few at a time: a folder can have thousands of small files.
+    const worker = async () => {
+      for (let f; (f = waiting.shift());) {
+        upload.name = f.path;
+        const r = await fetch(`/api/incoming/file?lot=${lot}&path=${encodeURIComponent(f.path)}`, { method: 'POST', body: f.file, signal: stop.signal });
+        if (!r.ok) throw new Error((await r.json()).error);
+        upload.bytes += f.file.size;
       }
+    };
+    await Promise.all([1, 2, 3, 4].map(worker));
+    const { job } = await call('/api/send', { lot, to });
+    upload = undefined;
+    for (;;) {
+      const { job: j } = await call('/api/state');
+      if (j.id !== job || !j.running) break;
+      await new Promise((r) => setTimeout(r, 500));
     }
-  } catch (e) { failed(e); }
+    refresh(to);
+  } catch (e) {
+    const stopped = stop.signal.aborted && e.name === 'AbortError';
+    stop.abort();
+    if (lot && upload) call('/api/incoming/drop', { lot }).catch(() => {});
+    failed(stopped ? new Error('Stopped. Nothing was sent') : e);
+  }
   upload = undefined;
 }
-function openSend(files) {
-  if (files) $('send-files').files = files;
+// What was sent shows up where its folder is open.
+function refresh(folder) {
+  const at = folder.replace(/\/+$/, '').toLowerCase();
+  const title = [...document.querySelectorAll('#version .card .open[aria-expanded=true]')].find((b) => b.dataset.path.toLowerCase() === at);
+  if (title) { title.click(); title.click(); }
+}
+
+const listed = (input) => [...input.files].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+// `files`: those that were dropped here; with none the person chooses.
+function openSend(files = [], to) {
+  $('send-files').value = $('send-folder').value = '';
+  $('send-pick').hidden = files.length > 0;
+  $('send-pick-folder').hidden = files.length > 0 || !('webkitdirectory' in $('send-folder'));
+  $('send-what').hidden = !files.length;
+  if (files.length) {
+    const tops = [...new Set(files.map((f) => f.path.split('/')[0]))];
+    $('send-what').textContent = `${tops.slice(0, 3).join(', ')}${tops.length > 3 ? ` and ${tops.length - 3} more` : ''}: ${count(files.length, 'file', 'files')}, ${size(files.reduce((n, f) => n + f.file.size, 0))}`;
+  }
+  if (to) $('send-to').value = to;
   dialog($('send'), 'send', async () => {
-    const chosenFiles = [...$('send-files').files], to = $('send-to').value.trim();
-    if (!chosenFiles.length) throw new Error('Choose at least one file');
-    if (!to.startsWith('/')) throw new Error('The folder starts with /, like /switch');
-    $('send-files').value = '';
-    send(chosenFiles, to); // the page shows how it goes on
+    const all = files.length ? files : [...listed($('send-files')), ...listed($('send-folder'))], folder = $('send-to').value.trim();
+    if (!all.length) throw new Error('Choose files or a folder');
+    if (!folder.startsWith('/')) throw new Error('The folder starts with /, like /switch');
+    send(all, folder); // the page shows how it goes on
   });
+}
+// Everything in what was dropped: a browser gives a folder's contents in pieces.
+async function dropped(entry, at = '') {
+  const path = at + entry.name;
+  if (entry.isFile) return [{ path, file: await new Promise((yes, no) => entry.file(yes, no)) }];
+  const reader = entry.createReader(), all = [];
+  for (;;) {
+    const some = await new Promise((yes, no) => reader.readEntries(yes, no));
+    if (!some.length) return all;
+    for (const e of some) all.push(...await dropped(e, `${path}/`));
+  }
 }
 
 const failed = (e) => { trouble = { job: state.job.id, text: e.message }; };
 $('open-settings').onclick = openSettings;
 $('open-send').onclick = () => openSend();
 $('backup').onclick = () => call('/api/backup', {}).catch(failed);
-$('stop').onclick = () => call('/api/stop', {}).catch(failed);
+$('open-card').onclick = showCard;
+$('stop').onclick = () => (upload && !state.job.running ? upload.stop.abort() : call('/api/stop', {}).catch(failed));
 $('pair').onsubmit = async (e) => {
   e.preventDefault();
   const error = $('pair').querySelector('.error');
@@ -276,11 +404,13 @@ $('pair').onsubmit = async (e) => {
 };
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-addEventListener('drop', (e) => {
+addEventListener('drop', async (e) => {
   e.preventDefault();
   document.body.classList.remove('drop');
   if (!e.dataTransfer.files.length || !state || upload || document.querySelector('dialog[open]')) return;
-  if ([...e.dataTransfer.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) return failed(new Error('A browser cannot send a folder: use the command ns2 for that, or send its files.'));
-  openSend(e.dataTransfer.files);
+  // Asked for before the first wait: after it they are gone.
+  const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  const plain = [...e.dataTransfer.files].map((file) => ({ path: file.name, file }));
+  try { openSend(entries.length ? (await Promise.all(entries.map((i) => dropped(i)))).flat() : plain); } catch (why) { failed(why); }
 });
 look();

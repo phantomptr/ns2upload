@@ -34,7 +34,8 @@
       <p id="done" role="status" hidden></p>
       <div id="acts">
         <button type="button" id="backup">Back up now</button>
-        <button type="button" id="open-send" class="quiet">Send files</button>
+        <button type="button" id="open-send" class="quiet">Send</button>
+        <button type="button" id="open-card" class="quiet">SD card</button>
       </div>
     </div>
     <ol id="versions"></ol>
@@ -57,22 +58,28 @@
     </label>
     <label class="check"><input type="checkbox" id="set-auto"> Back up by itself</label>
     <small>Each time NS2Upload is opened on the console. With “Background” switched on there: when you close a game, and at least once a day. Of these backups all stay for a week, then one a day, after two months one a month.</small>
+    <div id="autostart" hidden>
+      <label class="check"><input type="checkbox" id="set-autostart"> Start with this computer</label>
+      <small>NS2Upload then runs without a window, so that backups go on after a restart. This page is still at the same address.</small>
+    </div>
     <div id="phone" hidden>
       <h3>On your phone</h3>
       <img src="/phone.svg" alt="Code with the link to this page" width="180" height="180" loading="lazy">
       <p>Scan this in your home network. Whoever has the link can use NS2Upload.</p>
     </div>
     <p class="error" role="alert"></p>
-    <div class="row"><button value="save">Save</button><button value="cancel" class="quiet" formnovalidate>Cancel</button></div>
+    <div class="row"><button value="save">Save</button><button value="cancel" class="quiet" formnovalidate>Cancel</button><button type="button" id="quit" class="quiet end">Quit NS2Upload</button></div>
   </form>
 </dialog>
 
 <dialog id="send" aria-labelledby="send-title">
   <form method="dialog">
-    <h2 id="send-title">Send files to the console</h2>
-    <label>Files <input type="file" id="send-files" multiple></label>
+    <h2 id="send-title">Send to the console</h2>
+    <label id="send-pick">Files <input type="file" id="send-files" multiple></label>
+    <label id="send-pick-folder">Or a whole folder <input type="file" id="send-folder" webkitdirectory></label>
+    <p id="send-what" hidden></p>
     <label>Folder on the SD card <input id="send-to" value="/switch" autocomplete="off" spellcheck="false">
-      <small>Programs (.nro) go in /switch. A file of the same name is replaced.</small></label>
+      <small>Programs (.nro) go in /switch. A file of the same name is replaced; everything else there stays.</small></label>
     <p class="error" role="alert"></p>
     <div class="row"><button value="send">Send</button><button value="cancel" class="quiet" formnovalidate>Cancel</button></div>
   </form>

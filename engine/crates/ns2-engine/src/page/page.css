@@ -57,6 +57,11 @@ progress { width: 100%; height: .6rem; }
 #versions span { display: block; color: var(--soft); font-size: .9375rem; overflow-wrap: anywhere; }
 #versions .day { font-weight: 700; padding: .75rem 0 .35rem; }
 
+/* An update lies between two moments. */
+#versions .update { position: relative; padding: .35rem 0 .75rem; }
+#versions .update::before { content: ""; position: absolute; left: -2.5rem; width: 1.875rem; top: .85rem; border-top: .2rem solid var(--ink); }
+#versions .update b { font-size: 1rem; }
+
 #version { min-width: 0; }
 #version > h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); }
 #version > h2 + p { color: var(--soft); margin: .5rem 0 2rem; max-width: 40rem; }
@@ -68,6 +73,13 @@ progress { width: 100%; height: .6rem; }
 .thing small { display: block; }
 .thing .size { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thing button.quiet { color: var(--before); padding: .35rem .8rem; }
+.card .thing button.quiet:not(.open) { color: var(--now); }
+label.check { display: flex; align-items: center; }
+.thing label.check { font-weight: 400; min-height: 2.75rem; cursor: pointer; }
+#open-card[aria-pressed=true] { background: color-mix(in oklab, var(--now) 16%, transparent); }
+[aria-busy=true] { opacity: .6; }
+.wait { color: var(--soft); padding: 0 0 .75rem 1.35rem; }
+.row .end { margin-left: auto; }
 .open { all: unset; cursor: pointer; font-weight: 600; }
 .open::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-right: .6rem; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate .15s; }
 .open[aria-expanded=true]::before { rotate: 45deg; translate: 0 -.15rem; }

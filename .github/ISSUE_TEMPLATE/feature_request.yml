@@ -2,6 +2,10 @@ name: Feature request
 description: An idea or improvement for NS2Upload
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **A security problem?** Not here, please: [report it privately](https://github.com/phantomptr/ns2upload/security/advisories/new).
   - type: textarea
     id: problem
     attributes:

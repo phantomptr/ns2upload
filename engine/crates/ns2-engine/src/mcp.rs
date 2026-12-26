@@ -35,7 +35,9 @@ fn tools() -> Value {
         tool("list", "Every file in a folder of the console's SD card, with sizes.", json!({ "path": s("Like /switch.") }), json!(["path"]), true),
         tool("send", "Copies a file or folder from the computer the engine runs on to the console's SD card, over what is there.",
             json!({ "path": s("The whole path on the computer."), "to": s("The folder on the SD card, like /switch.") }), json!(["path", "to"]), false),
-        tool("stop", "Stops a backup or a send. The next one goes on from there.", json!({}), json!([]), false),
+        tool("get", "Copies a file or folder from the console's SD card into a folder of the computer the engine runs on. Nothing there is replaced.",
+            json!({ "path": s("Like /switch/app."), "to": s("The whole path of the folder on the computer.") }), json!(["path", "to"]), false),
+        tool("stop", "Stops a backup, a send or a get. The next backup goes on from there.", json!({}), json!([]), false),
     ])
 }
 
@@ -66,7 +68,14 @@ async fn call(app: &Arc<App>, name: &str, args: &Value) -> Result<Value, String>
             let files = app.list(&arg("path")?).await.map_err(text)?;
             Ok(json!(files.iter().map(|(p, n)| json!({ "path": p, "bytes": n })).collect::<Vec<_>>()))
         }
-        "send" => follow(app, app.send(PathBuf::from(arg("path")?), arg("to")?, None)).await,
+        "send" => follow(app, app.send(vec![PathBuf::from(arg("path")?)], arg("to")?, None)).await,
+        "get" => {
+            let to = PathBuf::from(arg("to")?);
+            if !to.is_absolute() {
+                return Err("the folder's whole path is needed, like /home/me/files".into());
+            }
+            follow(app, app.save(arg("path")?, to)).await
+        }
         "stop" => app.stop().map(|()| json!("stopped")).map_err(text),
         _ => Err(format!("there is no tool {name}")),
     }

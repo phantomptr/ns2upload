@@ -47,6 +47,14 @@ impl Engine {
         let r = Request::post(path).header(header::HOST, "localhost:1").header(header::CONTENT_TYPE, "application/json");
         self.ask(r.body(Body::from(body.to_string())).unwrap()).await
     }
+    /// Takes a file that a job made for the browser: the status, its name and what is in it.
+    async fn take(&self, job: u64) -> (u16, String, Vec<u8>) {
+        let r = Request::get(format!("/api/ready?job={job}")).header(header::HOST, "localhost:1").body(Body::empty()).unwrap();
+        let r = router(self.app.clone()).oneshot(r).await.unwrap();
+        let (status, name) = (r.status().as_u16(), r.headers().get(header::CONTENT_DISPOSITION).cloned());
+        let body = r.into_body().collect().await.unwrap().to_bytes().to_vec();
+        (status, name.map(|n| n.to_str().unwrap().into()).unwrap_or_default(), body)
+    }
     /// The state once `ready` says so.
     async fn until(&self, what: &str, ready: impl Fn(&Value) -> bool) -> Value {
         for _ in 0..200 {
@@ -105,32 +113,156 @@ async fn backs_up_when_the_console_comes_and_puts_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn sends_a_file_from_the_browser() {
+async fn sends_files_and_folders_from_the_browser() {
     let e = Engine::new("engine-send").await;
     e.settings(false).await;
     e.until("here", |s| s["console"]["state"] == "here").await;
-    let send = |name: &str| {
-        let r = Request::post(format!("/api/send?to=/switch&name={name}")).header(header::HOST, "localhost:1");
+    let new_lot = || async { e.post("/api/incoming", json!({})).await.1["lot"].as_u64().unwrap() };
+    let file = |lot: u64, path: &str| {
+        let r = Request::post(format!("/api/incoming/file?lot={lot}&path={path}")).header(header::HOST, "localhost:1");
         r.body(Body::from("a program")).unwrap()
     };
-    assert_eq!(e.ask(send("new.nro")).await.0, 200);
+    let waiting = || std::fs::read_dir(e.bench.client.state.join("incoming")).map_or(0, |d| d.count());
+    let on = |p: &str| std::fs::read(e.bench.dir.join("sd/switch").join(p)).ok();
+
+    let lot = new_lot().await;
+    for path in ["new.nro", "app/lib/one", "app/.hidden", "%E9%87%91/x"] {
+        assert_eq!(e.ask(file(lot, path)).await.0, 200, "{path}");
+    }
+    for path in ["../x", "app/../../x", "/etc/x", "app//x", "a:b", "a%5Cb", ".", "", "new.nro", "new.nro/x"] {
+        assert_eq!(e.ask(file(lot, path)).await.0, 400, "{path}");
+    }
+    assert_eq!(e.post("/api/send", json!({ "lot": lot, "to": "/switch" })).await.0, 200);
     let s = e.until("sent", |s| s["job"]["running"] == false && s["job"]["id"] == 1).await;
-    assert_eq!(s["job"]["result"], "/switch/new.nro is on the console", "{s}");
-    assert_eq!(std::fs::read(e.bench.dir.join("sd/switch/new.nro")).unwrap(), b"a program");
-    let waiting = || std::fs::read_dir(e.bench.client.state.join("incoming")).unwrap().count();
+    assert_eq!(s["job"]["result"], "/switch/app, /switch/new.nro, /switch/金 are on the console", "{s}");
+    for path in ["new.nro", "app/lib/one", "app/.hidden", "金/x"] {
+        assert_eq!(on(path).unwrap(), b"a program", "{path}");
+    }
+    assert_eq!(on("app/app.nro").unwrap(), b"works", "what was in the folder stays");
     assert_eq!(waiting(), 0, "nothing of it stays here");
-    // Nor when it could not be sent.
-    let r = Request::post("/api/send?to=switch&name=other.nro").header(header::HOST, "localhost:1");
-    assert_eq!(e.ask(r.body(Body::from("a program")).unwrap()).await.0, 200);
+
+    // Nor when it could not be sent, or was given up.
+    let lot = new_lot().await;
+    e.ask(file(lot, "other.nro")).await;
+    assert_eq!(e.post("/api/send", json!({ "lot": lot, "to": "switch" })).await.0, 200);
     let s = e.until("refused", |s| s["job"]["running"] == false && s["job"]["id"] == 2).await;
     assert!(s["job"]["error"].as_str().unwrap().contains("starts with /"), "{s}");
+    let lot = new_lot().await;
+    e.ask(file(lot, "other.nro")).await;
+    e.post("/api/incoming/drop", json!({ "lot": lot })).await;
     assert_eq!(waiting(), 0);
-    for name in ["..%2Fx", ".hidden", "a:b", ""] {
-        assert_eq!(e.ask(send(name)).await.0, 400, "{name}");
-    }
+    assert_eq!(e.ask(file(lot, "other.nro")).await.0, 400);
+    assert_eq!(e.post("/api/send", json!({ "lot": lot, "to": "/switch" })).await.0, 400);
     let foreign = Request::post("/api/backup").header(header::HOST, "localhost:1").header(header::ORIGIN, "http://evil.example");
     assert_eq!(e.ask(foreign.body(Body::empty()).unwrap()).await.0, StatusCode::FORBIDDEN.as_u16());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_the_card_and_gives_what_is_on_it_to_the_browser() {
+    let e = Engine::new("engine-card").await;
+    e.bench.put("switch/app/金庸.txt", b"text");
+    e.settings(false).await;
+    e.until("here", |s| s["console"]["state"] == "here").await;
+    assert_eq!(e.get("/api/card?path=/").await, json!([{ "name": "switch", "folder": true, "left_out": false }]));
+    assert_eq!(e.get("/api/card?path=/switch").await, json!([{ "name": "app", "folder": true, "files": 2, "bytes": 9 }]));
+
+    // A folder in one that was just read costs no question; opened again, or after a job, it is read anew.
+    let inside = |v: &Value| v.as_array().unwrap().len();
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 2);
+    e.bench.put("switch/app/new", b"new");
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 2);
+    e.get("/api/card?path=/switch").await;
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 3);
+    std::fs::remove_file(e.bench.dir.join("sd/switch/app/new")).unwrap();
+    assert_eq!(e.post("/api/get", json!({ "path": "/switch/app/金庸.txt" })).await.0, 200);
+    let s = e.until("copied", |s| s["job"]["running"] == false && s["job"]["id"] == 1).await;
+    assert_eq!((&s["job"]["file"], &s["job"]["error"]), (&json!("金庸.txt"), &json!(null)), "{s}");
+    assert_eq!(e.take(2).await.0, 404, "another job's");
+    assert_eq!(inside(&e.get("/api/card?path=/switch/app").await), 2, "after a job");
+    let (status, named, body) = e.take(1).await;
+    assert_eq!((status, &body[..]), (200, &b"text"[..]));
+    assert_eq!(named, "attachment; filename*=UTF-8''%E9%87%91%E5%BA%B8%2E%74%78%74");
+    assert_eq!(e.take(1).await.0, 404, "once");
+
+    e.post("/api/get", json!({ "path": "/switch/app" })).await;
+    let s = e.until("copied", |s| s["job"]["running"] == false && s["job"]["id"] == 2).await;
+    assert_eq!(s["job"]["file"], "app.zip", "{s}");
+    let (_, _, body) = e.take(2).await;
+    assert!(body.starts_with(b"PK") && body.windows(11).any(|w| w == b"app/app.nro"));
+    assert_eq!(std::fs::read_dir(e.bench.client.state.join("incoming")).unwrap().count(), 0, "nothing of it stays here");
+
+    e.post("/api/get", json!({ "path": "/nothing" })).await;
+    let s = e.until("refused", |s| s["job"]["running"] == false && s["job"]["id"] == 3).await;
+    assert!(s["job"]["error"].is_string() && s["job"]["file"].is_null(), "{s}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn leaves_out_what_was_chosen_until_it_is_chosen_again() {
+    let e = Engine::new("engine-without").await;
+    e.bench.put("roms/big", b"big");
+    e.settings(false).await;
+    e.until("here", |s| s["console"]["state"] == "here").await;
+    let folders = |n: usize| all_names(&ns2_core::versions::all(&e.bench.root()).unwrap()[n]);
+    let done = |id: u64| move |s: &Value| s["job"]["running"] == false && s["job"]["id"] == id;
+    let next = || std::thread::sleep(Duration::from_millis(1100)); // versions are named after the second
+    assert_eq!(e.post("/api/leave-out", json!({ "name": "Roms", "out": true })).await.0, 200);
+    assert_eq!(e.get("/api/card?path=/").await[0], json!({ "name": "roms", "folder": true, "left_out": true }));
+    e.post("/api/backup", json!({})).await;
+    e.until("backed up", done(1)).await;
+    assert_eq!(folders(0), ["setup:/switch"]);
+    // The next one still knows it, and so does the page.
+    next();
+    e.bench.put("switch/more", b"more");
+    e.post("/api/backup", json!({})).await;
+    e.until("backed up", done(2)).await;
+    assert_eq!(folders(1), ["setup:/switch"]);
+    assert_eq!(e.get("/api/card?path=/").await[0]["left_out"], true);
+    e.post("/api/leave-out", json!({ "name": "roms", "out": false })).await;
+    next();
+    e.post("/api/backup", json!({})).await;
+    e.until("backed up", done(3)).await;
+    assert_eq!(folders(2), ["setup:/roms", "setup:/switch"]);
+    assert_eq!(e.post("/api/leave-out", json!({ "name": "switch/app", "out": true })).await.0, 400);
+}
+fn all_names(v: &ns2_core::versions::Version) -> Vec<String> {
+    v.items.iter().map(|i| i.id.clone()).filter(|i| i.starts_with("setup:")).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn says_what_was_updated() {
+    let e = Engine::new("engine-updated").await;
+    e.settings(false).await;
+    let done = |id: u64| move |s: &Value| s["job"]["running"] == false && s["job"]["id"] == id;
+    for (n, system) in ["23.0.1", "23.1.0"].into_iter().enumerate() {
+        *e.bench.console.firmware.lock().unwrap() = Some(system.into());
+        std::thread::sleep(Duration::from_millis(1100 * n as u64));
+        e.post("/api/backup", json!({})).await;
+        e.until("backed up", done(n as u64 + 1)).await;
+    }
+    let v = e.get("/api/versions").await;
+    assert_eq!((&v[0]["updated"], &v[0]["changes"], &v[1]["updated"]), (&json!([["System", "23.0.1", "23.1.0"]]), &json!([]), &json!([])));
+}
+
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread")]
+async fn starts_with_the_computer_and_ends_when_told() {
+    let e = Engine::new("engine-autostart").await;
+    assert_eq!(e.get("/api/state").await["autostart"], json!(null));
+    assert_eq!(e.post("/api/autostart", json!({ "on": true })).await.0, 400, "not where nobody logs in");
+    let file = e.bench.dir.join("autostart/entry");
+    let _ = e.app.autostart.set(crate::autostart::Autostart::at(file.clone(), vec!["/new/place".into()]));
+    assert_eq!(e.post("/api/autostart", json!({ "on": true })).await.0, 200);
+    assert_eq!(e.get("/api/state").await["autostart"], true);
+    std::fs::write(&file, "/old/place").unwrap();
+    e.app.renew_autostart();
+    assert!(std::fs::read_to_string(&file).unwrap().contains("/new/place"), "the program was moved");
+    e.post("/api/autostart", json!({ "on": false })).await;
+    e.app.renew_autostart();
+    assert!(!file.exists());
+    assert_eq!(e.post("/api/quit", json!({})).await.0, 200);
+    tokio::time::timeout(Duration::from_secs(1), e.app.quit.notified()).await.expect("it ends");
+}
+
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drive_that_is_not_connected_is_not_an_empty_folder() {
@@ -169,7 +301,7 @@ async fn speaks_mcp() {
     assert_eq!(status, 202);
     let (_, v) = e.post("/mcp", json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).await;
     let names: Vec<_> = v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    assert_eq!(names, ["status", "backups", "backup", "restore", "list", "send", "stop"]);
+    assert_eq!(names, ["status", "backups", "backup", "restore", "list", "send", "get", "stop"]);
 
     let (ok, text) = e.tool("backup", json!({})).await;
     assert!(ok && text.contains("Backed up"), "{text}");
@@ -178,6 +310,10 @@ async fn speaks_mcp() {
     assert!(ok && version.is_string());
     let (ok, text) = e.tool("list", json!({ "path": "/switch" })).await;
     assert!(ok && text.contains("app/app.nro"), "{text}");
+    let to = e.bench.dir.join("here");
+    let (ok, text) = e.tool("get", json!({ "path": "/switch/app", "to": to })).await;
+    assert!(ok && std::fs::read(to.join("app/app.nro")).unwrap() == b"works", "{text}");
+    assert!(!e.tool("get", json!({ "path": "/switch/app", "to": to })).await.0, "nothing is replaced");
     e.bench.console.refuse.store(true, std::sync::atomic::Ordering::SeqCst);
     e.bench.put("switch/app/app.nro", b"another one");
     // It answers as soon as a person has to press the button, or with the end when that came first.

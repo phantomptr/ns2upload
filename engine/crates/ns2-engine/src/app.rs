@@ -1,13 +1,16 @@
 //! What the engine knows and does: the settings, whether the console is there, and the one job at a time.
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use ns2_core::client::{mode, Client, CodeWanted, Hold, Mode, Moved, Pairing, Say};
-use ns2_core::{backup, restore, transfer, Res};
+use ns2_core::{backup, names, restore, transfer, versions, Res};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
+
+use crate::autostart::Autostart;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
 #[serde(default)]
@@ -27,6 +30,11 @@ struct Kept {
     /// When a backup last ended well, in seconds since 1970, and in which folder.
     backed_up: u64,
     backed_up_to: String,
+    /// What to leave out, chosen since the last backup. The backup then remembers it, for the next ones too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    without: Option<Vec<String>>,
+    /// The entry that starts it with the computer was made for this state folder.
+    autostart: bool,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -66,6 +74,8 @@ pub struct Job {
     pub per_second: f64,
     /// Somebody has to press a button on the console.
     pub button: Option<Button>,
+    /// A file from the console waits for the browser: its name.
+    pub file: Option<String>,
     /// How it ended.
     pub result: String,
     pub error: Option<String>,
@@ -89,10 +99,18 @@ pub struct App {
     code: Mutex<Option<(CodeWanted, Hold, Instant)>>,
     /// The settings changed, or the console was paired: look again.
     look: Notify,
+    /// Files that arrive from browsers, until they are sent, and when the last one of each lot came.
+    lots: Mutex<HashMap<u64, (Arc<Incoming>, Instant)>>,
+    /// What the job of this number copied from the console, for the browser: once.
+    ready: Mutex<Option<(u64, Incoming, PathBuf)>>,
+    /// The folder of the card that was read last, when, and after which job: a job may have changed it.
+    seen: Mutex<Option<(transfer::Tree, Instant, u64)>>,
+    pub autostart: OnceLock<Autostart>,
+    pub quit: Notify,
 }
 
 pub struct Busy;
-/// A folder of its own for one file, which goes when nobody needs it any more.
+/// A folder of its own for files on their way, which goes when nobody needs it any more.
 pub struct Incoming(pub PathBuf);
 impl Drop for Incoming {
     fn drop(&mut self) {
@@ -100,6 +118,10 @@ impl Drop for Incoming {
     }
 }
 const CODE_LASTS: Duration = Duration::from_secs(60);
+/// How long what was read of the card is shown without asking again.
+const SEEN_LASTS: Duration = Duration::from_secs(5 * 60);
+/// A page that was closed in the middle sends nothing more.
+const LOT_LASTS: Duration = Duration::from_secs(60 * 60);
 
 impl App {
     pub fn new(dir: PathBuf, lan: bool) -> Res<Arc<Self>> {
@@ -131,6 +153,11 @@ impl App {
             keeping: Mutex::default(),
             code: Mutex::default(),
             look: Notify::new(),
+            lots: Mutex::default(),
+            ready: Mutex::default(),
+            seen: Mutex::default(),
+            autostart: OnceLock::new(),
+            quit: Notify::new(),
         }))
     }
 
@@ -265,8 +292,13 @@ impl App {
         let (root, app) = (self.root(), self.clone());
         self.start("backup", String::new(), move |c| async move {
             let root = root?;
-            let o = if unasked { backup::backup_unasked(&c, &root).await? } else { backup::backup(&c, &root, None).await? };
-            app.change(|k| (k.backed_up, k.backed_up_to) = (now(), root.display().to_string()))?;
+            let without = app.kept()?.without;
+            let o = if unasked { backup::backup_unasked(&c, &root, without.clone()).await? } else { backup::backup(&c, &root, without.clone()).await? };
+            app.change(|k| {
+                (k.backed_up, k.backed_up_to) = (now(), root.display().to_string());
+                // The backup knows it now, unless somebody chose again meanwhile.
+                k.without.take_if(|w| Some(&*w) == without.as_ref());
+            })?;
             if !o.problems.is_empty() {
                 return Err(format!("Not everything could be copied. {}", o.problems.join(". ")).into());
             }
@@ -297,26 +329,136 @@ impl App {
         }))
     }
 
-    /// Sends a file that is on this computer. `ours`: it is in there, and goes with it however this ends.
-    pub fn send(self: &Arc<Self>, src: PathBuf, to: String, ours: Option<Incoming>) -> Result<u64, Busy> {
-        let name = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        self.start("send", name.clone(), move |c| async move {
+    /// Sends files and folders that are on this computer. `ours`: they are in there, and go with it however this ends.
+    pub fn send(self: &Arc<Self>, what: Vec<PathBuf>, to: String, ours: Option<Arc<Incoming>>) -> Result<u64, Busy> {
+        let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let about = names::some(&what.iter().map(name).collect::<Vec<_>>());
+        self.start("send", about, move |c| async move {
             let _ours = ours;
-            let r = transfer::send(&c, &src, &to).await.map_err(|e| format!("{name} was not sent to {to}: {e}"))?;
-            Ok(match r.warning() {
-                Some(w) => format!("{} is on the console. {w}", r.dest),
-                None => format!("{} is on the console", r.dest),
-            })
+            let (mut there, mut warnings) = (vec![], vec![]);
+            for src in &what {
+                let r = transfer::send(&c, src, &to).await.map_err(|e| {
+                    let before = if there.is_empty() { String::new() } else { format!(". Already there: {}", names::some(&there)) };
+                    format!("{} was not sent to {to}: {e}{before}", name(src))
+                })?;
+                warnings.extend(r.warning());
+                there.push(r.dest);
+            }
+            let are = if there.len() == 1 { "is" } else { "are" };
+            Ok([vec![format!("{} {are} on the console", names::some(&there))], warnings].concat().join(". "))
         })
     }
 
-    /// Where a file from the browser waits until it is on the console.
-    pub fn incoming(&self) -> Res<Incoming> {
-        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    fn incoming(&self) -> Res<(u64, Incoming)> {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let i = Incoming(self.dir.join("incoming").join(n.to_string()));
         std::fs::create_dir_all(&i.0)?;
-        Ok(i)
+        Ok((n, i))
+    }
+    /// Where files from a browser wait until they are sent to the console together.
+    pub fn new_lot(&self) -> Res<u64> {
+        let (n, i) = self.incoming()?;
+        let mut lots = self.lots.lock().unwrap();
+        lots.retain(|_, (_, last)| last.elapsed() < LOT_LASTS);
+        lots.insert(n, (Arc::new(i), Instant::now()));
+        Ok(n)
+    }
+    pub fn lot(&self, n: u64) -> Option<Arc<Incoming>> {
+        let mut lots = self.lots.lock().unwrap();
+        let (lot, last) = lots.get_mut(&n)?;
+        *last = Instant::now();
+        Some(lot.clone())
+    }
+    pub fn drop_lot(&self, n: u64) {
+        self.lots.lock().unwrap().remove(&n);
+    }
+    pub fn send_lot(self: &Arc<Self>, n: u64, to: String) -> Res<Result<u64, Busy>> {
+        let lot = self.lot(n).ok_or("those files are not here any more: send them again")?;
+        let mut what = std::fs::read_dir(&lot.0)?.map(|e| Ok(e?.path())).collect::<std::io::Result<Vec<_>>>()?;
+        what.sort();
+        if what.is_empty() {
+            return Err("there is nothing to send".into());
+        }
+        let r = self.send(what, to, Some(lot));
+        if r.is_ok() {
+            self.drop_lot(n);
+        }
+        Ok(r)
+    }
+
+    /// Copies something from the console into a folder of this computer.
+    pub fn save(self: &Arc<Self>, path: String, to: PathBuf) -> Result<u64, Busy> {
+        self.start("get", path.clone(), move |c| async move {
+            let r = transfer::get(&c, &path, &to).await?;
+            Ok([vec![format!("It is in {}", r.dest)], r.warning().into_iter().collect()].concat().join(". "))
+        })
+    }
+    /// The same for the browser, which takes it with `take_ready`: a folder becomes a .zip.
+    pub fn get(self: &Arc<Self>, path: String) -> Res<Result<u64, Busy>> {
+        let app = self.clone();
+        Ok(self.start("get", path.clone(), move |c| async move {
+            app.ready.lock().unwrap().take(); // nobody came for it
+            let (_, dir) = app.incoming()?;
+            let r = transfer::get(&c, &path, &dir.0).await?;
+            let mut file = PathBuf::from(&r.dest);
+            if file.is_dir() {
+                c.say.as_ref()(Say::Line("Making one file of it".into()));
+                let zip = dir.0.join(format!("{}.zip", file.file_name().unwrap_or_default().to_string_lossy()));
+                file = tokio::task::spawn_blocking(move || crate::zip::pack(&file, &zip).and_then(|()| std::fs::remove_dir_all(&file)).map(|()| zip)).await??;
+            }
+            let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            {
+                let mut j = app.job.lock().unwrap();
+                j.file = Some(name.clone());
+                *app.ready.lock().unwrap() = Some((j.id, dir, file));
+            }
+            Ok([vec![format!("{name} is copied")], r.warning().into_iter().collect()].concat().join(". "))
+        }))
+    }
+    pub fn take_ready(&self, job: u64) -> Option<(Incoming, PathBuf)> {
+        self.ready.lock().unwrap().take_if(|(id, ..)| *id == job).map(|(_, dir, file)| (dir, file))
+    }
+
+    /// What is left out at the top of the card from the next backup on.
+    pub fn without(&self) -> Res<Vec<String>> {
+        if let Some(chosen) = self.kept()?.without {
+            return Ok(chosen);
+        }
+        let root = self.root()?;
+        Ok(if root.is_dir() { versions::all(&root)?.pop().map(|v| v.without).unwrap_or_default() } else { vec![] })
+    }
+    pub fn leave_out(&self, name: &str, out: bool) -> Res<()> {
+        if name.is_empty() || name.contains('/') {
+            return Err("only what is at the top of the SD card can be left out".into());
+        }
+        let mut all = self.without()?;
+        all.retain(|n| !n.eq_ignore_ascii_case(name));
+        if out {
+            all.push(name.into());
+        }
+        self.change(|k| k.without = Some(all))
+    }
+
+    pub fn start_with_computer(&self, on: bool) -> Res<()> {
+        self.autostart.get().ok_or("NS2Upload cannot do that on this system")?.set(on)?;
+        self.change(|k| k.autostart = on)
+    }
+    /// The program may be in another folder than when the entry was made.
+    pub fn renew_autostart(&self) {
+        if let (Some(a), Ok(Kept { autostart: true, .. })) = (self.autostart.get(), self.kept()) {
+            if a.is_on() {
+                let _ = a.set(true);
+            }
+        }
+    }
+    pub fn end(&self) -> Res<()> {
+        let j = self.job.lock().unwrap();
+        if j.running && j.kind == "restore" {
+            return Err("not while something is put back: press B on the console to stop that".into());
+        }
+        self.quit.notify_one();
+        Ok(())
     }
 
     pub async fn list(self: &Arc<Self>, path: &str) -> Res<Vec<(String, u64)>> {
@@ -324,6 +466,28 @@ impl App {
             return Err("something else is running: see status".into());
         }
         transfer::list(&self.client(None)?, path).await
+    }
+
+    pub async fn look_at(self: &Arc<Self>, path: &str) -> Res<Vec<transfer::Found>> {
+        if self.job.lock().unwrap().running {
+            return Err("Wait until the console is ready with the other job".into());
+        }
+        if path.trim_matches('/').is_empty() {
+            self.seen.lock().unwrap().take();
+            return transfer::top(&self.client(None)?).await;
+        }
+        let job = self.job.lock().unwrap().id;
+        if let Some((tree, when, at)) = &*self.seen.lock().unwrap() {
+            // Not for the folder that was asked for then: somebody who closes and opens it wants to see it anew.
+            let deeper = when.elapsed() < SEEN_LASTS && *at == job && !tree.is(path);
+            if let Some(found) = deeper.then(|| tree.look(path)).flatten() {
+                return Ok(found);
+            }
+        }
+        let tree = transfer::tree(&self.client(None)?, path).await?;
+        let found = tree.look(path).unwrap_or_default();
+        *self.seen.lock().unwrap() = Some((tree, Instant::now(), job));
+        Ok(found)
     }
 
     pub async fn enter_code(&self, code: &str) -> Res<()> {

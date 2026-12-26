@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **A security problem?** Not here, please: [report it privately](https://github.com/phantomptr/ns2upload/security/advisories/new).
+
         **Never attach a backup or anything from it.** Backups hold your saves and can hold your console's keys and passwords.
   - type: textarea
     id: what-happened
