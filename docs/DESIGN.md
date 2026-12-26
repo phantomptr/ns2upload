@@ -129,7 +129,7 @@ Putting one back is described below. It never makes a save the console does not 
 
 ### The card on the page
 
-The top of the card comes from the helper's own list, a folder from AVA1's list of what a download would have: no change of the helper was needed. That list has the whole folder, so opening a big one takes a moment. `/Nintendo` is not shown.
+The top of the card comes from the helper's own list, a folder from AVA1's list of what a download would have: no change of the helper was needed. That list has the whole folder, so opening one with 6000 files takes 7 s. The engine keeps it for five minutes, or until a job ends or the folder is opened again: what is inside opens at once. `/Nintendo` is not shown.
 
 - **To the browser:** the engine copies it into its state folder first, makes one uncompressed .zip of a folder (`zip.rs`), and removes it when the browser has it.
 - **From the browser:** all files of a lot arrive there first and go to the console as one job, each folder as a whole. So a page that was closed in the middle sends nothing.

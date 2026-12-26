@@ -4,7 +4,7 @@
 
 ## Before the first release
 
-- [x] 2026-12-26: the SD card on the page (look, download, send whole folders), leaving folders out there, starting with the computer, updates marked between the backups. The console's program did not change.
+- [x] 2026-12-26: the SD card on the page (look, download, send whole folders), leaving folders out there, starting with the computer, updates marked between the backups. The console's program only got an icon.
 
 - [x] The plugin starting together with the console, and sleep: tried only on the pretend Switch. The first release goes out without having tried them on a console; its notes say so.
 

@@ -225,11 +225,13 @@ Not tried: the Windows and macOS programs with a real console, or by a person.
 
 ## The SD card on the page, folders, updates, starting with the computer — 2026-12-26
 
-The console's program did not change: `43343f57…`. **None of this was tried on the Switch 2 yet.**
+The console's program got an icon and is otherwise the same to the byte: `1c6e0ae4…`, before `43343f57…`.
 
 - PC tests: 45, 10 of them new: names that must not leave the folder they arrive in, a lot that is given up, a download that is fetched once, what is left out over three backups, an update without a changed file, the last backup before an update staying.
 - The .zip read back with Python's `zipfile` and `unzip`; once by hand with a file over 4 GiB and 70,000 small ones (`NS2_ZIP_BIG=1`).
 - Pretend Switch: 30 of 30. In a browser there (Chromium): a folder of 62 files sent, downloaded and compared: identical. A folder and a file dropped on the page together. A narrow screen, light and dark.
+- Switch 2: the top of the card and every folder in it looked at; a folder of 122 files (20 MB) sent in 3.1 s and downloaded again in 2.4 s: identical; the program with its icon installed over the old one, and the icon in the homebrew menu.
+- **Found and fixed:** a folder with 6000 files takes 7 s on the Switch 2, because the console lists all of it, and each folder inside took as long again. Now what is inside one that was just read opens at once (1 ms).
 - `tools/try_autostart.sh` on Linux: switched on, quit, started by the desktop's own launcher from a folder with a space in its name, switched off.
 
-Not tried: Safari and Firefox, a folder chosen on a phone, a real login on any system.
+Not tried: leaving out and the update mark with the Switch 2 (both do not concern the console), Safari and Firefox, a folder chosen on a phone, a real login on any system.
