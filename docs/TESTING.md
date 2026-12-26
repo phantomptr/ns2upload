@@ -225,7 +225,7 @@ Not tried: the Windows and macOS programs with a real console, or by a person.
 
 ## The SD card on the page, folders, updates, starting with the computer — 2026-12-26
 
-The console's program got an icon and is otherwise the same to the byte: `1c6e0ae4…`, before `43343f57…`.
+The console's program got an icon and is otherwise the same to the byte: `46cf533c…`, before `43343f57…`. On the Switch 2 is still one with an earlier drawing (`1c6e0ae4…`).
 
 - PC tests: 45, 10 of them new: names that must not leave the folder they arrive in, a lot that is given up, a download that is fetched once, what is left out over three backups, an update without a changed file, the last backup before an update staying.
 - The .zip read back with Python's `zipfile` and `unzip`; once by hand with a file over 4 GiB and 70,000 small ones (`NS2_ZIP_BIG=1`).

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect width="256" height="256" rx="58" fill="#141416"/>
+  <g transform="translate(0 6)">
+  <ellipse cx="128" cy="186" rx="80" ry="3.5" fill="#ffffff" opacity="0.9"/>
+  <g fill="#ffffff">
+    <!-- the controllers at its sides, the console between them -->
+    <path d="M62 54 L50 54 Q30 54 30 74 L30 140 Q30 160 50 160 L62 160 Z"/>
+    <path d="M194 54 L206 54 Q226 54 226 74 L226 140 Q226 160 206 160 L194 160 Z"/>
+    <path d="M67 58 L189 58 L189 78 L67 78 Z"/>
+    <!-- the dock in front of it -->
+    <path d="M80 84 L176 84 Q189 84 189 97 L189 169 Q189 182 176 182 L80 182 Q67 182 67 169 L67 97 Q67 84 80 84 Z"/>
+  </g>
+  <g fill="#141416">
+    <circle cx="46" cy="80" r="8.5"/>
+    <circle cx="46" cy="103" r="3"/><circle cx="39" cy="110" r="3"/><circle cx="53" cy="110" r="3"/><circle cx="46" cy="117" r="3"/>
+    <circle cx="210" cy="73" r="3"/><circle cx="203" cy="80" r="3"/><circle cx="217" cy="80" r="3"/><circle cx="210" cy="87" r="3"/>
+    <circle cx="210" cy="110" r="8.5"/>
+    <rect x="79" y="168" width="14" height="3.4" rx="1.7"/>
+  </g>
+  <circle cx="46" cy="80" r="4.8" fill="#ffffff"/><circle cx="210" cy="110" r="4.8" fill="#ffffff"/>
+  </g>
+</svg>
