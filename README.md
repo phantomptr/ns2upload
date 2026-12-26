@@ -34,6 +34,8 @@ When an update or a mod breaks something, you put back the version that worked.<
 
 ![The SD card: every folder with a download button, and a tick for what is backed up](docs/card.png)
 
+The games, names and files in the pictures are made up.
+
 Found a security problem? [Report it privately](SECURITY.md).
 
 ## For developers
