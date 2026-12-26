@@ -182,12 +182,14 @@ AVA1 now names files that were written to while they were being copied. NS2Uploa
 
 ### AVA1 1.0.29 — 2026-12-26
 
-Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) was never possible here: every attempt makes its own receiver. Two others do concern us: a backup started again right after Stop now waits until the stopped one has finished writing, and the console notices when a big file disappears while it is being received. Only the version changed, no code of ours.
+Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) was never possible here: every attempt makes its own receiver. Two others do concern us: what a stopped copy still writes can no longer land in the next one, and the console notices when a big file disappears while it is being received.
+
+**Found by GitHub's Linux test and fixed, also in 0.0.1:** a backup that was stopped inside a save and started again at once could end with "Directory not empty". We deleted what the stopped one had left while it was still writing its last file. Now a backup first waits until the stopped one is done. The new test for it fails with the same message without the fix. The console's program is not concerned.
 
 - PC tests and pretend Switch: all pass, 31 of 31 there.
 - Switch 2, program: a new folder with big files, cut off in the middle and sent on, nothing twice, comes back the same; `tools/cut_off.py` 14 rounds; the whole card, and at once again: nothing changed.
 - Switch 2, plugin: the same folder test and 14 rounds, then a backup of everything but `/config`, in which hbmenu had a file open. Background was switched off again.
-- Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. Both rest on AVA1's own tests.
+- Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. The first rests on AVA1's own tests, the second on ours for the PC.
 
 ### AVA1 1.0.28 — 2026-12-24
 

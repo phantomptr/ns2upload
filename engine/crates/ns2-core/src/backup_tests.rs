@@ -234,6 +234,33 @@ async fn a_save_that_was_cut_off_is_read_anew() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn waits_until_a_stopped_one_has_written_its_last_file() {
+    let b = Bench::new("still-writing").await;
+    b.save(7, "Anna", 1, b"level 1");
+    for i in 0..60 {
+        b.put(&format!(".ns2-saves/0000000000000007/slot/f{i}"), &noise(2 << 20, i));
+    }
+    close_after(&b, 60 << 20).await;
+    let work = b.root().join(UNFINISHED);
+    let job = std::fs::read_dir(work.join(".jobs")).unwrap().next().unwrap().unwrap().path();
+    let lock = std::fs::File::options().write(true).open(job.join("run.lock")).unwrap();
+    lock.lock().unwrap(); // as AVA1 has it while something still writes
+    let slot = part(&work.join(format!("saves/Anna/{KART}"))).join("slot");
+    let late = std::thread::spawn(move || {
+        for i in 0..500 {
+            let _ = std::fs::create_dir_all(&slot).and_then(|()| std::fs::write(slot.join(format!("late{i}")), b"late"));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        drop(lock);
+    });
+    let one = b.run().await;
+    late.join().unwrap();
+    assert!(one.problems.is_empty(), "{:?}", one.problems);
+    let here = tree(&b.at(&one.made, &format!("saves/Anna/{KART}")));
+    assert!(here == tree(&b.dir.join("sd/.ns2-saves/0000000000000007")), "{:?}", here.keys());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_big_file_in_a_save_is_part_of_it() {
     let b = Bench::new("big-save").await;
     b.save(7, "Anna", 1, b"level 1");

@@ -111,6 +111,20 @@ fn part(p: &Path) -> PathBuf {
     s.push(".ava-part"); // where a LocalSink builds a new folder or a single file
     s.into()
 }
+/// Waits until nothing writes for the downloads in `jobs` any more. One whose backup was stopped, or lost the
+/// console, may still be writing its last files, and AVA1 holds the lock in its job's folder until it is done.
+/// Whoever deletes what it left must wait for that: a file could appear there meanwhile, or come back later.
+async fn quiet(jobs: PathBuf) {
+    let wait = move || {
+        for job in std::fs::read_dir(jobs).into_iter().flatten().flatten() {
+            // Without the file, or on a drive that has no locks, there is nothing to wait for.
+            if let Ok(f) = std::fs::File::options().write(true).open(job.path().join("run.lock")) {
+                let _ = f.lock();
+            }
+        }
+    };
+    let _ = tokio::task::spawn_blocking(wait).await;
+}
 /// What an interrupted download of the same files left in `part`: whole files, and pieces of big ones.
 fn resumed(job: &Path, part: &Path, single: bool, m: &Manifest) -> Need {
     let mut st = State::default();
@@ -288,7 +302,9 @@ impl Run<'_> {
             cancel: Arc::default(),
             progress_deadline: None,
         };
-        download_run(&mut job, m.clone(), Some(need), sink, o).await?;
+        let ended = download_run(&mut job, m.clone(), Some(need), sink, o).await;
+        quiet(self.work.join(".jobs")).await;
+        ended?;
         remove(&job_dir)?;
         let changed = std::mem::take(&mut *self.progress.changed_files.lock().unwrap());
         tokio::task::block_in_place(|| {
@@ -529,6 +545,7 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
     now.unasked = unasked;
     now.without = without.or_else(|| last.map(|v| v.without.clone())).unwrap_or_default();
     std::fs::create_dir_all(&work)?;
+    quiet(work.join(".jobs")).await;
     match Version::load(&work) {
         Err(e) if e.kind() != io::ErrorKind::InvalidData => return Err(e.into()),
         Ok(Some(v)) if v.console == console => now.items = v.items,
