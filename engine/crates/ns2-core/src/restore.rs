@@ -231,7 +231,7 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
     c.line("Backing up what is on the console now");
     let o = make(c, &root, None, false).await?;
     let before = o.made.or(o.last).ok_or("there is no backup")?;
-    let now = Version::load(&root.join(&before))?.ok_or("the backup is not there")?;
+    let mut now = Version::load(&root.join(&before))?.ok_or("the backup is not there")?;
     if now.console != version.console {
         return Err("that version is of another console".into());
     }
@@ -281,6 +281,16 @@ pub async fn restore(c: &Client, path: &Path) -> Res<Restored> {
     let r = send(c, &staging, &begun.root, &todo, save, &want).await;
     remove(&staging)?;
     r?;
+
+    // The console dates what it writes with its own clock. That can be the second the file there now is from, and then
+    // one of the same size would pass for it: without a date the next backup, the one below, reads it.
+    let puts: BTreeSet<_> = todo.iter().filter(|s| matches!(s, Step::Put(..))).map(|s| step_path(s).to_lowercase()).collect();
+    for i in now.items.iter_mut().filter(|i| i.id.starts_with("setup:")) {
+        let top = i.name.clone();
+        let at = |p: &str| if p.is_empty() { top.to_lowercase() } else { format!("{top}/{p}").to_lowercase() };
+        i.files.iter_mut().filter(|f| puts.contains(&at(&f.path))).for_each(|f| f.mtime = 0);
+    }
+    now.save(&root.join(&done.before))?;
 
     let s = c.paired().await?;
     let ask = RestoreAsk { what: what.clone(), version: version.name.clone() }.to_bytes()?;
