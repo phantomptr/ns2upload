@@ -180,6 +180,15 @@ AVA1 now names files that were written to while they were being copied. NS2Uploa
 - Switch 2, program: 9 backups cut off inside a save of 66 MB, each followed at once by another one: all complete. `tools/cut_off.py` 14 rounds, the whole card anew in 4 min 43 s, complete. A file sent and fetched is the same.
 - Switch 2, plugin: 6 of the same cuts and 14 rounds, then all saves, complete. Background was switched off again.
 
+### AVA1 1.0.29 — 2026-12-26
+
+Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) was never possible here: every attempt makes its own receiver. Two others do concern us: a backup started again right after Stop now waits until the stopped one has finished writing, and the console notices when a big file disappears while it is being received. Only the version changed, no code of ours.
+
+- PC tests and pretend Switch: all pass, 31 of 31 there.
+- Switch 2, program: a new folder with big files, cut off in the middle and sent on, nothing twice, comes back the same; `tools/cut_off.py` 14 rounds; the whole card, and at once again: nothing changed.
+- Switch 2, plugin: the same folder test and 14 rounds, then a backup of everything but `/config`, in which hbmenu had a file open. Background was switched off again.
+- Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. Both rest on AVA1's own tests.
+
 ### AVA1 1.0.28 — 2026-12-24
 
 A block of 1 MiB that arrives damaged (faulty memory, a network card) is now sent again alone, not the whole file. A file that never arrives right no longer goes round for ever: a copy ends and says why, and a backup keeps the copy from before and says so. Only the version changed, no code of ours.
