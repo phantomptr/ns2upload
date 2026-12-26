@@ -222,3 +222,14 @@ Not tried on the Switch 2: a real power cut in the middle of a restore.
 - **2026-12-25, the first build of 0.0.1 stopped on Windows**, before there was a draft; Linux, macOS and the console's program passed. The test `one_bad_name_costs_only_what_it_belongs_to` expected a name of 249 bytes to be too long, but Windows counts characters and can store it: the test was wrong, not the program. It had never run on Windows. `ci.yml` now runs the tests there for every pull request too.
 
 Not tried: the Windows and macOS programs with a real console, or by a person.
+
+## The SD card on the page, folders, updates, starting with the computer — 2026-12-26
+
+The console's program did not change: `43343f57…`. **None of this was tried on the Switch 2 yet.**
+
+- PC tests: 45, 10 of them new: names that must not leave the folder they arrive in, a lot that is given up, a download that is fetched once, what is left out over three backups, an update without a changed file, the last backup before an update staying.
+- The .zip read back with Python's `zipfile` and `unzip`; once by hand with a file over 4 GiB and 70,000 small ones (`NS2_ZIP_BIG=1`).
+- Pretend Switch: 30 of 30. In a browser there (Chromium): a folder of 62 files sent, downloaded and compared: identical. A folder and a file dropped on the page together. A narrow screen, light and dark.
+- `tools/try_autostart.sh` on Linux: switched on, quit, started by the desktop's own launcher from a folder with a space in its name, switched off.
+
+Not tried: Safari and Firefox, a folder chosen on a phone, a real login on any system.

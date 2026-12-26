@@ -6,7 +6,7 @@
 
 > A time machine for your Switch 2. Open NS2Upload and your saves and your whole homebrew setup are copied to your computer, with older versions kept. When an update or a mod breaks something, put back the version that worked.
 
-It shares its engine and app with PS5Upload and PS4Upload, so one app can look after every console.
+It is a program of its own. Sharing one app with PS5Upload and PS4Upload was the first plan and was not built: see Shape.
 
 ### What other kaiHEN homebrew taught us (2026-12-23)
 
@@ -107,11 +107,17 @@ What keeps the plugin from being a nuisance (`helper/source/background.h`):
 
 kaiHEN's plugin guide is `third_party/kaihen/libkaihen/PLUGINS.md`. A plugin needs a kaiHEN that can start and stop plugins (6 December 2026); with an older one the program works as before and does not offer it.
 
+### Starting with the computer
+
+Automatic backups end with the engine, so it can start at the login (`autostart.rs`): an entry in the desktop's autostart folder on Linux, a launch agent on macOS, a `Run` value of the user in the Windows registry. It has the program with `--background` and the options it was started with; no window (`FreeConsole` on Windows), so the page has a button that quits. When the program was moved, its next start corrects the entry, but only for the state folder that made it. Where nobody logs in to a screen (a server, Docker) the page does not offer it. `tools/try_autostart.sh` starts the entry as each system would.
+
 ### When the engine backs up by itself
 
 With the program: each time it is opened. With the plugin the console is always there, so (`due` in `app.rs`): when a game was closed, because it has saved then and nobody is playing; when the console comes back after more than 10 minutes without a backup; every 6 hours; and with a game left open, once a day. That game's own save is refused by the console until it is closed; the backup then keeps the copy before and says so.
 
-Versions made this way make room (`versions::thin`): all of the last week stay, then the last one of each day, after two months the last one of each month. A version that somebody asked for is never removed.
+Versions made this way make room (`versions::thin`): all of the last week stay, then the last one of each day, after two months the last one of each month. A version that somebody asked for is never removed, and neither is the last one before an update.
+
+**Updates.** The console says its system's version; kaiHEN's is in `/kaihen/system.json`, so in every backup. The first backup after an update of the system is a new version even when no file changed.
 
 ### Saves
 
@@ -120,6 +126,15 @@ Read-only first. The helper mounts one save read-only and shows it to AVA1 as th
 A game's save can be unreadable while the game runs. Then the backup keeps the copy it had, says so, and tries again next time. Something that could not be read and has no copy is noted in the version as missing, or putting the version back would delete it. A save can also hold folders deeper than the console lets a program open (seen in one that an exploit had written to): those are left out, counted and reported.
 
 Putting one back is described below. It never makes a save the console does not have: start the game once for that.
+
+### The card on the page
+
+The top of the card comes from the helper's own list, a folder from AVA1's list of what a download would have: no change of the helper was needed. That list has the whole folder, so opening a big one takes a moment. `/Nintendo` is not shown.
+
+- **To the browser:** the engine copies it into its state folder first, makes one uncompressed .zip of a folder (`zip.rs`), and removes it when the browser has it.
+- **From the browser:** all files of a lot arrive there first and go to the console as one job, each folder as a whole. So a page that was closed in the middle sends nothing.
+- **Leaving out:** a tick is kept until the next backup, which then remembers it like `--without`: the backup folder stays the only place that knows.
+- **No deleting or renaming:** what changes the card asks on the console, and that would need calls of its own.
 
 ### The setup
 

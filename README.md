@@ -6,12 +6,16 @@ It works in your browser on Windows, macOS and Linux, and needs a console runnin
 
 ![The page: moments on the left, what was on the console then on the right, each with a button to put it back](docs/page.png)
 
+![The SD card: every folder with a download button, and a tick for what is backed up](docs/card.png)
+
 > Early version, tested on one Switch 2 (system 23.0.1). [What was tested, and what was not](docs/TESTING.md).
 
 **[Install and use it](docs/GUIDE.md)**
 
 - **Everything but your games:** all saves of all users, homebrew, settings, mods and kaiHEN itself.
 - **By itself:** after you close a game, without opening anything on the console ("Background"), or each time you open NS2Upload there.
+- **Finds the good one:** updates of the system and kaiHEN stand between the backups, so you see which one is from before.
+- **The SD card on the page:** look at it, download from it, and send files and whole folders to it.
 - **Nothing is lost by putting something back:** what is there now is backed up first, the TV asks before anything changes, and it is all or nothing.
 - **Ordinary files:** a backup is a folder you can open with anything. Files that did not change take no extra room.
 - **Private:** your computer and your console talk to each other and to nobody else. Backups are not encrypted, so keep the folder to yourself.

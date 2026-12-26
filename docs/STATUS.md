@@ -4,6 +4,8 @@
 
 ## Before the first release
 
+- [x] 2026-12-26: the SD card on the page (look, download, send whole folders), leaving folders out there, starting with the computer, updates marked between the backups. The console's program did not change.
+
 - [x] The plugin starting together with the console, and sleep: tried only on the pretend Switch. The first release goes out without having tried them on a console; its notes say so.
 
 ## Not tried
@@ -12,8 +14,9 @@ The plugin's start with the console and sleep on a real console, playing while a
 
 ## Ideas for later
 
-1. A version made when the system or kaiHEN has changed, marked as such.
+1. Finding the console without typing its address, and more than one console.
 2. Put back only what changed since a chosen version.
 3. Encrypted backups.
 4. Restores that go on after `ns2upload` was closed in the middle of an upload. (A lost connection is no problem already.)
 5. Screenshots and videos in the backup.
+6. Deleting and renaming on the card from the page, with a button on the console.

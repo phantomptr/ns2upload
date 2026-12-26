@@ -34,9 +34,11 @@ Backups go to the folder "NS2Upload backups" in your home folder; you can change
 
 While `ns2upload` runs on your computer, it backs up each time you open NS2Upload on the console.
 
+Tick **Start with this computer** in the settings, and it also runs after a restart, without a window. The page is still at `http://localhost:19410`. To end it, press **Quit NS2Upload** in the settings.
+
 Press **−** on the console to switch on **Background**. Then you don't have to open anything there: a backup is made after you close a game, and at least once a day. It is a kaiHEN plugin and needs a kaiHEN from December 2026 or newer. Press − again to remove it.
 
-Of the automatic backups, all are kept for a week, then one a day, and after two months one a month. Backups you start yourself are always kept.
+Of the automatic backups, all are kept for a week, then one a day, and after two months one a month. Backups you start yourself are always kept, and so is the last one before each update of the system or kaiHEN. The page shows these updates between the backups.
 
 ## Put something back
 
@@ -48,11 +50,13 @@ Do not switch the console off while it puts files back. If it happens anyway, op
 
 A save can only go back to a console where that game has a save already. Start the game once if it has none.
 
-## Send files
+## Send files, and get some back
 
-Use **Send files** on the page. Homebrew programs (`.nro`) belong in `/switch`.
+Press **Send**, or drop files and folders on the page. Homebrew programs (`.nro`) belong in `/switch`. A file of the same name is replaced, everything else stays.
 
-For whole folders, which a browser cannot send, use the command line: `ns2 <console's address> send <folder> /switch`. Run `ns2` alone to see everything it can do.
+**SD card** shows what is on the card now. **Download** copies a file or folder to the device you are looking at the page on; a folder comes as one `.zip` file. Deleting and renaming is not possible from here.
+
+The same works in a terminal: run `ns2` to see everything it can do.
 
 ## From your phone
 
@@ -60,6 +64,7 @@ Start `ns2upload --lan` on the computer. It prints a link, and the settings show
 
 ## What is not in a backup
 
+- What you left out: press **SD card** and untick it. Saves are always in.
 - Games, updates and everything else in the `Nintendo` folder.
 - Copies of games: installers and disc images over 16 MB, and any file over 256 MB. The page lists what was left out.
 - The save of a game that is open. The copy from before stays, and the next backup after you close the game has the new one.
@@ -89,4 +94,4 @@ Not in a public issue: use the [private report form](https://github.com/phantomp
 
 ## Remove it
 
-Switch Background off, then delete `switch/ns2upload.nro` and `config/ns2upload` from the SD card. On the computer delete the programs and the folder `.ns2upload` in your home folder. Your backups stay until you delete them.
+Untick **Start with this computer** in the settings and press **Quit NS2Upload**. Switch Background off on the console, then delete `switch/ns2upload.nro` and `config/ns2upload` from the SD card. On the computer delete the programs and the folder `.ns2upload` in your home folder. Your backups stay until you delete them.
