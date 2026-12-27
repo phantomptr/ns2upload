@@ -1,6 +1,6 @@
 # Status
 
-2026-12-27. **0.0.2**, after the first release 0.0.1 the day before. Everything planned works on one Switch 2 (system 23.0.1, kaiHEN 20261219.1): transfers, backups with older versions, putting them back, the page with automatic backups, MCP, and the plugin. Results: [TESTING.md](TESTING.md). Known gaps: [DESIGN.md](DESIGN.md#known-gaps).
+2026-12-27. **0.0.3**, after 0.0.2 the same day and the first release 0.0.1 the day before. Everything planned works on one Switch 2 (system 23.0.1, kaiHEN 20261219.1): transfers, backups with older versions, putting them back, the page with automatic backups, MCP, and the plugin. Results: [TESTING.md](TESTING.md). Known gaps: [DESIGN.md](DESIGN.md#known-gaps).
 
 ## Done for the first release
 
@@ -15,9 +15,10 @@
 - [x] 2026-12-27: a file that a program on the console has open no longer keeps its whole folder out of the backup. Tried on the Switch 2 with hbmenu.
 - [x] 2026-12-27: AVA1 1.0.30 on both ends. A copy goes on after many broken connections instead of standing still. Copying, cutting off and going on tried on the Switch 2; breaking single connections only on the pretend Switch.
 
-## Since then, not released yet
+## Done for 0.0.3
 
-- [x] 2026-12-27: AVA1 1.0.31 on both ends. A folder sent to a place where another upload was stopped no longer gets that one's unfinished files. Tried on the pretend Switch, not on a console yet.
+- [x] 2026-12-27: AVA1 1.0.31 on both ends. A folder sent to a place where another upload was stopped no longer gets that one's unfinished files. Tried on the pretend Switch and on the Switch 2.
+- [x] 2026-12-27: qrcode 0.15 for the phone's QR code. A QR reader on a computer reads the same link from it; not tried with a phone's camera.
 
 ## Not tried
 

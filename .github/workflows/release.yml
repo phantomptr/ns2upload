@@ -126,4 +126,4 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           awk -v v="${TAG#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
-          gh release create "$TAG" --verify-tag --draft --prerelease --title "NS2Upload ${TAG#v}" --notes-file notes.md release/*
+          gh release create "$TAG" --verify-tag --draft --title "NS2Upload ${TAG#v}" --notes-file notes.md release/*

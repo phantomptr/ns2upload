@@ -1,5 +1,13 @@
 # Changes
 
+## 0.0.3
+
+A folder you send to the SD card no longer gets files from another upload.
+
+- When an upload was stopped, its folder deleted on the SD card and another folder of the same name sent there, the new folder also got the first one's half-finished files. Now NS2Upload stops and tells you what to do: start the first upload again, or delete its unfinished files.
+
+Backups and putting things back were not affected. To update, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
+
 ## 0.0.2
 
 Backups are more complete, and a stopped one can be started again at once.
