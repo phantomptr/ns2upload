@@ -67,6 +67,7 @@ Start `ns2upload --lan` on the computer. It prints a link, and the settings show
 - What you left out: press **SD card** and untick it. Saves are always in.
 - Games, updates and everything else in the `Nintendo` folder.
 - Copies of games: installers and disc images over 16 MB, and any file over 256 MB. The page lists what was left out.
+- A file that a homebrew program has open. It is named, its copy from before stays, and the next backup after you close the program has the new one.
 - The save of a game that is open. The copy from before stays, and the next backup after you close the game has the new one.
 
 ## Keep it private

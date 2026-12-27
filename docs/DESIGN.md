@@ -202,7 +202,7 @@ The backup comes before the app because it is the reason to install it, and the 
 - AVA1 prints a line every 10 s about a finished job whose journal it still holds open. Harmless; for AVA1 to change.
 - Restores are uploaded to a new folder under a new job id each time, so an interrupted upload starts over. AVA1 would allow one id that resumes; not changed yet.
 - Handheld mode and the wired network are untested. Sleep and the plugin's start together with the console are tried only on the pretend Switch.
-- While a homebrew program has a file open, the folder at the top of the card that holds it is kept as the copy before (seen: hbmenu and `/config`). The backup after it was closed has it.
+- A file that a homebrew program has open for writing cannot be read (seen: hbmenu and a cache of its own in `/config`). The backup has everything else, keeps that file's copy from before and names it; the next one after it was closed has it. The console refuses even a look at such a file, so the helper lists it without permissions, size or date (`nx_posix.c`), and the page shows it as empty. A program that opens a file while its folder is being copied still costs that folder.
 
 ## Open decisions
 
