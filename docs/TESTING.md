@@ -191,6 +191,17 @@ Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) wa
 - Switch 2, plugin: the same folder test and 14 rounds, then a backup of everything but `/config`, in which hbmenu had a file open. Background was switched off again.
 - Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. The first rests on AVA1's own tests, the second on ours for the PC.
 
+### 0.0.3, with AVA1 1.0.31 — 2026-12-27
+
+Not in 0.0.2, which has this fault: an upload of a folder is stopped, somebody deletes its empty folder on the SD card, and another folder of the same name is sent there. The new folder then also held the first one's unfinished files, and was reported as done. Now the console refuses it, and `ns2` says at once that the first upload can be started again or `<name>.ava-part` deleted. Without our change it would have asked again for two minutes and then said that the console did not come back.
+
+- PC tests: all pass, with a new one for the message.
+- Pretend Switch: 36 of 36. The new test `ns2_another_unfinished_upload` finds a half-finished file in the folder with 0.0.2, and tries both ways out with the new build.
+- Putting back is not concerned: the console deletes what an earlier attempt left first.
+- Switch 2, the program and the plugin, each: a new folder with big files, cut off in the middle and sent on, comes back the same; `tools/cut_off.py` 14 rounds. The program: a full backup, and at once again: nothing changed. The plugin: a backup with hbmenu open; only the file hbmenu has open is the copy from before, and is named.
+- Switch 2, plugin: the case above, with the empty folder deleted over FTP. The other folder is refused in about a second. Starting the first upload again finishes it, and after deleting `data.ava-part` the other folder arrives, each with exactly its own files. Background was switched off again.
+- The phone's QR code, now made by qrcode 0.15, was read back from the page's picture at three sizes: the same link.
+
 ### 0.0.2, with AVA1 1.0.30 — 2026-12-27
 
 Two fixes that concern us. After enough broken connections a copy could stand still although the network was fine again; now it goes on. And before the console puts a received folder in its place, it looks whether every file is still there.

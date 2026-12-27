@@ -44,7 +44,11 @@ impl JobHost for Card {
                 credit: 0,
                 staged: 0,
                 workers: 0,
-                message: (!busy).then(|| format!("/{}: No such file or directory", open.root)),
+                message: if busy {
+                    self.1.busy_because.lock().unwrap().clone()
+                } else {
+                    Some(format!("/{}: No such file or directory", open.root))
+                },
             };
             tokio::spawn(async move { link.control.send(&ack).await });
             return;
@@ -80,6 +84,8 @@ pub struct Console {
     pub sent: AtomicU64,
     /// Transfers it will refuse as busy, without a reason, as while it still ends one of the same id.
     pub busy: AtomicU64,
+    /// What it says with that, if it does give a reason.
+    pub busy_because: Mutex<Option<String>>,
     /// What is at the top of the card and cannot be read.
     pub unreadable: Mutex<HashSet<String>>,
     /// The version of its system, once it says one.
