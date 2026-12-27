@@ -191,6 +191,15 @@ Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) wa
 - Switch 2, plugin: the same folder test and 14 rounds, then a backup of everything but `/config`, in which hbmenu had a file open. Background was switched off again.
 - Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. The first rests on AVA1's own tests, the second on ours for the PC.
 
+### 0.0.2, with AVA1 1.0.30 — 2026-12-27
+
+Two fixes that concern us. After enough broken connections a copy could stand still although the network was fine again; now it goes on. And before the console puts a received folder in its place, it looks whether every file is still there.
+
+- PC tests: all pass. Pretend Switch, both ends built with it: 35 of 35, the lost network and the stopped backups among them.
+- A file that another program has open still counts as there, so the new check and the one below go together (read in the source; the tests of both pass).
+- Switch 2, program and plugin, each: a new folder with big files, cut off in the middle and sent on, comes back the same; `tools/cut_off.py` 14 rounds; the whole card, and at once again. In the program nothing had changed the second time. With the plugin and hbmenu open, only hbmenu's cache file is the copy from before, and it is named. Console program `22af4fb8…`; Background was switched off again.
+- Not tried on a console: breaking single connections in the middle of a copy. That rests on AVA1's own tests and the pretend Switch.
+
 ### Only the file that is open — 2026-12-27
 
 Until now one file that a program had open cost everything beside it: with hbmenu running, all of `/config` was missing from a backup or was the copy from before. Now only that file is, and it is named.
