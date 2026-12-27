@@ -36,6 +36,12 @@ pub(crate) async fn open_download(s: &Session, id: [u8; 16], src: &str, flags: u
     }
 }
 
+/// A file that a program on the console has open for writing. The console lets nobody else read it, or even look
+/// at it, so the helper lists it without any permission; every other file has some.
+pub(crate) fn in_use(e: &ava1::manifest::Entry) -> bool {
+    e.kind == gen::ENTRY_FILE && e.mode & 0o7777 == 0
+}
+
 /// Whether the console has something to download there.
 async fn opens(s: &Session, path: &str) -> Result<bool, SendError> {
     match open_download(s, ava1::keys::random_bytes()?, path, 0, 0).await {
@@ -138,7 +144,9 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
         }
         let paths = || m.entries.iter().map(|e| e.path.as_str());
         let twice = || names::clash(paths()).map(|(a, b)| format!("{a:?} and {b:?} would be one file on this computer"));
-        let no = paths().chain([name]).find_map(|p| names::unstorable(p, cfg!(windows)));
+        let open: Vec<_> = m.entries.iter().filter(|e| in_use(e)).map(|e| e.path.clone()).collect();
+        let open = (!open.is_empty()).then(|| format!("a program on the console has this open, close it first: {}", names::some(&open)));
+        let no = open.or_else(|| paths().chain([name]).find_map(|p| names::unstorable(p, cfg!(windows))));
         if let Some(message) = no.or_else(|| twice().filter(|_| cfg!(any(windows, target_os = "macos")))) {
             cancel(job).await;
             return Err(SendError::Refused { status: gen::ERR_PATH, message });

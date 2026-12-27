@@ -21,7 +21,7 @@ use ava1::wire::Message;
 
 use crate::client::{call, read, reason, show, CallError, Client, Skipped, AWAY};
 use crate::ns2_gen::{self, CardList, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
-use crate::transfer::open_download;
+use crate::transfer::{in_use, open_download};
 use crate::versions::{self, changes, intact, left_out, link, place, protect, remove, Change, Entry, Item, Unread, Version, RECORD, UNFINISHED};
 use crate::{names, Res};
 
@@ -163,6 +163,10 @@ struct Got {
     left_out: Vec<Entry>,
     /// Written to while they were read: the copies may be part old, part new.
     mixed: Vec<String>,
+    /// Open in a program on the console, and here as the copy from before.
+    older: Vec<String>,
+    /// Open in a program on the console, and never copied.
+    unread: Vec<String>,
 }
 
 /// An earlier copy of an item: where it is, and its record.
@@ -215,7 +219,10 @@ impl Run<'_> {
                 return Ok(Some((aside, i.clone())));
             }
         }
-        Ok(self.last.and_then(|v| v.item(id).map(|i| (self.root.join(&v.name).join(&i.folder), i.clone()))))
+        Ok(self.last_copy(id))
+    }
+    fn last_copy(&self, id: &str) -> Earlier {
+        self.last.and_then(|v| v.item(id).map(|i| (self.root.join(&v.name).join(&i.folder), i.clone())))
     }
 
     fn settle(&mut self, item: Item) -> io::Result<()> {
@@ -239,6 +246,7 @@ impl Run<'_> {
 
     /// Downloads `src` from the console into `dest`, except what `prev` has.
     async fn fetch(&self, s: &Session, src: &str, kind: Kind, dest: &Path, prev: &Earlier) -> Result<Got, Stop> {
+        let before = self.last_copy(&format!("setup:{src}"));
         let (single, save) = (kind == Kind::File, kind == Kind::Save);
         let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
         let credit = 32 << 20;
@@ -265,10 +273,12 @@ impl Run<'_> {
             (same && intact(&place(dir, &f.path), f)).then_some(f)
         };
         let is_note = |p: &str| versions::is_note(&format!("{src}/{p}"));
-        let (mut have, mut left) = (BTreeSet::new(), BTreeSet::new());
+        let (mut have, mut left, mut open) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for (i, e) in m.entries.iter().enumerate().filter(|(_, e)| e.kind == gen::ENTRY_FILE) {
             // Whatever is in a save belongs to it.
-            if !save && (left_out(&e.path, e.size) || is_note(&e.path)) {
+            if in_use(e) && !is_note(&e.path) {
+                open.insert(i as u32);
+            } else if !save && (left_out(&e.path, e.size) || is_note(&e.path)) {
                 left.insert(i as u32);
             } else if had(e).is_some() {
                 have.insert(i as u32);
@@ -290,7 +300,7 @@ impl Run<'_> {
             remove(&part(dest))?;
         }
         let mut need = resumed(&job_dir, &part(dest), single, &m);
-        need.done.extend(have.iter().chain(&left));
+        need.done.extend(have.iter().chain(&left).chain(&open));
         // Without the pack log a file is on the disk before the journal says so, as `resumed` needs it.
         let sink = Arc::new(Skipping(LocalSink::new(dest.into(), single).with_log(false, PackOpts::default())));
         let o = RecvOptions {
@@ -308,7 +318,7 @@ impl Run<'_> {
         remove(&job_dir)?;
         let changed = std::mem::take(&mut *self.progress.changed_files.lock().unwrap());
         tokio::task::block_in_place(|| {
-            let mut got = Got { files: vec![], left_out: vec![], mixed: vec![] };
+            let mut got = Got { files: vec![], left_out: vec![], mixed: vec![], older: vec![], unread: vec![] };
             for (i, e) in m.entries.iter().enumerate() {
                 let path = name(&e.path);
                 if left.contains(&(i as u32)) {
@@ -319,6 +329,21 @@ impl Run<'_> {
                     continue;
                 }
                 let at = place(dest, &path);
+                if open.contains(&(i as u32)) {
+                    // An interrupted run may not have it, and the last version may.
+                    let copy = prev.iter().chain(&before).find_map(|(dir, item)| {
+                        let f = item.files.iter().find(|f| f.path == path && f.hash.is_some())?;
+                        Some((place(dir, &path), f)).filter(|(p, f)| intact(p, f))
+                    });
+                    if let Some((copy, f)) = copy {
+                        link(&copy, &at)?;
+                        got.files.push(f.clone());
+                        got.older.push(path);
+                    } else {
+                        got.unread.push(path);
+                    }
+                    continue;
+                }
                 let (mut hashed, mut mtime) = (None, e.mtime);
                 if changed.contains(&e.path) && !have.contains(&(i as u32)) {
                     mtime = 0; // no date is the same as this one: the next backup copies it again
@@ -390,6 +415,20 @@ impl Run<'_> {
                     let why = format!("these files changed meanwhile and may be part old, part new: {}", names::some(&g.mixed));
                     self.problems.push(format!("{} is copied, but {why}", item.name));
                     self.unread.push(Unread { id: item.id.clone(), name: item.name.clone(), why });
+                }
+                let why = "a program on the console has it open";
+                let one = |p: &String| Unread { id: format!("{}/{p}", item.id), name: format!("{}/{p}", item.name), why: why.into() };
+                for f in g.older.iter().map(one) {
+                    self.problems.push(format!("{} is the copy from before: {why}", f.name));
+                    self.unread.push(f);
+                }
+                if !g.older.is_empty() {
+                    item.old_because = Some(format!("only {}, which a program on the console had open", names::some(&g.older)));
+                }
+                for f in g.unread.iter().map(one) {
+                    self.problems.push(format!("{} is not in this backup: {why}", f.name));
+                    self.unread.push(f.clone());
+                    self.now.missing.push(f);
                 }
                 return Ok(self.settle(item)?);
             }

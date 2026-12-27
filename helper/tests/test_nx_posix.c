@@ -247,6 +247,15 @@ int main(void) {
         assert(readdir(d) && lstat(e->d_name, &st) < 0 && closedir(d) == 0);
         g_break = -1;
     }
+    /* A file another program writes to: a walk hears of a file without permissions, opening it still fails. */
+    put("d/held", "x");
+    fd = open("d/held", O_WRONLY);
+    assert(__wrap_lstat("d/held", &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 07777) == 0 && st.st_size == 0);
+    assert(__wrap_stat("d/held", &st) < 0 && __wrap_open("d/held", O_RDONLY, 0) < 0 && errno == EBUSY);
+    close(fd);
+    assert(__wrap_lstat("d/held", &st) == 0 && (st.st_mode & 0400) && st.st_size == 1);
+    remove("d/held");
+    assert(__wrap_lstat("d/held", &st) < 0 && errno == ENOENT);
     /* The helper's own folder is neither file nor folder to a walk. */
     assert(__wrap_lstat(NS2_STATE_DIR, &st) == 0 && !S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode));
 

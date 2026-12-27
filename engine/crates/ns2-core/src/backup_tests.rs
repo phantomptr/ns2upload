@@ -304,6 +304,52 @@ async fn one_bad_name_costs_only_what_it_belongs_to() {
     assert!(!b.root().join("victim").exists() && !b.root().join("../victim.ava-part").exists());
 }
 
+/// The helper lists a file that a program has open without any permission (`in_use`); here it has none.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_is_open_costs_only_itself() {
+    use crate::{restore::restore, transfer::get};
+    let b = Bench::new("open").await;
+    let open = |yes: bool| {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(if yes { 0 } else { 0o644 });
+        std::fs::set_permissions(b.dir.join("sd/config/menu/set.cfg"), mode).unwrap();
+    };
+    b.put("config/menu/set.cfg", b"first");
+    b.put("config/tool/a.ini", b"a");
+    open(true);
+    let one = b.run().await;
+    assert_eq!(one.problems, ["/config/menu/set.cfg is not in this backup: a program on the console has it open"]);
+    assert_eq!(tree(&b.at(&one.made, "setup/config")), BTreeMap::from([("tool/a.ini".into(), b"a".to_vec())]));
+    // Not known is not the same as not there: putting that folder back would delete the file.
+    let why = restore(&b.client, &b.at(&one.made, "setup/config")).await.err().unwrap().to_string();
+    assert!(why.contains("/config/menu/set.cfg could not be read"), "{why}");
+    let why = get(&b.client, "/config", &b.dir.join("got")).await.err().unwrap().to_string();
+    assert!(why.contains("close it first: menu/set.cfg") && !b.dir.join("got/config").exists(), "{why}");
+
+    open(false);
+    let two = b.run().await;
+    assert!(two.problems.is_empty() && std::fs::read(b.at(&two.made, "setup/config/menu/set.cfg")).unwrap() == b"first");
+
+    b.put("config/menu/set.cfg", b"second");
+    b.put("config/tool/a.ini", b"changed");
+    open(true);
+    let three = b.run().await;
+    assert_eq!(three.problems, ["/config/menu/set.cfg is the copy from before: a program on the console has it open"]);
+    let has = tree(&b.at(&three.made, "setup/config"));
+    assert_eq!(has, BTreeMap::from([("menu/set.cfg".into(), b"first".to_vec()), ("tool/a.ini".into(), b"changed".to_vec())]));
+    let v = Version::load(&b.at(&three.made, "")).unwrap().unwrap();
+    assert!(v.item("setup:/config").unwrap().old_because.as_ref().unwrap().contains("only menu/set.cfg"));
+    // What the last backup does not have as it is now is not replaced; what is beside it is.
+    let why = restore(&b.client, &b.at(&two.made, "setup/config")).await.err().unwrap().to_string();
+    assert!(why.contains("nothing is replaced: /config/menu/set.cfg"), "{why}");
+    assert_eq!(restore(&b.client, &b.at(&two.made, "setup/config/tool")).await.unwrap().written, 1);
+    assert_eq!(std::fs::read(b.dir.join("sd/config/tool/a.ini")).unwrap(), b"a");
+
+    open(false);
+    let four = b.run().await;
+    assert!(four.problems.is_empty() && std::fs::read(b.at(&four.made, "setup/config/menu/set.cfg")).unwrap() == b"second");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_stays_of_what_is_left_out_after_all() {
     let b = Bench::new("leftovers").await;
