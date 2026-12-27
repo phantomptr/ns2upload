@@ -180,6 +180,27 @@ AVA1 now names files that were written to while they were being copied. NS2Uploa
 - Switch 2, program: 9 backups cut off inside a save of 66 MB, each followed at once by another one: all complete. `tools/cut_off.py` 14 rounds, the whole card anew in 4 min 43 s, complete. A file sent and fetched is the same.
 - Switch 2, plugin: 6 of the same cuts and 14 rounds, then all saves, complete. Background was switched off again.
 
+### AVA1 1.0.29 — 2026-12-26
+
+Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) was never possible here: every attempt makes its own receiver. Two others do concern us: what a stopped copy still writes can no longer land in the next one, and the console notices when a big file disappears while it is being received.
+
+**Found by GitHub's Linux test and fixed, also in 0.0.1:** a backup that was stopped inside a save and started again at once could end with "Directory not empty". We deleted what the stopped one had left while it was still writing its last file. Now a backup first waits until the stopped one is done. The new test for it fails with the same message without the fix. The console's program is not concerned.
+
+- PC tests and pretend Switch: all pass, 31 of 31 there.
+- Switch 2, program: a new folder with big files, cut off in the middle and sent on, nothing twice, comes back the same; `tools/cut_off.py` 14 rounds; the whole card, and at once again: nothing changed.
+- Switch 2, plugin: the same folder test and 14 rounds, then a backup of everything but `/config`, in which hbmenu had a file open. Background was switched off again.
+- Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. The first rests on AVA1's own tests, the second on ours for the PC.
+
+### Only the file that is open — 2026-12-27
+
+Until now one file that a program had open cost everything beside it: with hbmenu running, all of `/config` was missing from a backup or was the copy from before. Now only that file is, and it is named.
+
+- One new PC test and one more part in the helper's own; both cover the way back too: a folder is not put back from a version that lacks one of its files, or over a file that cannot be backed up.
+- Pretend Switch: 35 of 35, with a test of its own by the console-testbed that failed before. The computer's programs of 0.0.1 with the new console program behave as before.
+- Switch 2, plugin, with hbmenu open: everything in `/config` but one file, a cache of hbmenu's, which is named. A download of the folder is refused and names it as well. With the program open instead: complete, and a download of `/config` is identical to the backup. With hbmenu open again: nothing changed, that file is the copy from before and named. Console program `e440ebfe…`; Background was switched off again.
+
+Not tried on the console: putting something back while a file is open.
+
 ### AVA1 1.0.28 — 2026-12-24
 
 A block of 1 MiB that arrives damaged (faulty memory, a network card) is now sent again alone, not the whole file. A file that never arrives right no longer goes round for ever: a copy ends and says why, and a backup keeps the copy from before and says so. Only the version changed, no code of ours.

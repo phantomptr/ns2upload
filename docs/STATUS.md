@@ -9,6 +9,11 @@
 
 - [x] The plugin starting together with the console, and sleep: tried only on the pretend Switch. The first release goes out without having tried them on a console; its notes say so.
 
+## Since then, not released yet
+
+- [x] 2026-12-26: AVA1 1.0.29 on both ends, tried on the Switch 2. A backup started again right after Stop waits for the stopped one to finish writing (in 0.0.1 it could end with "Directory not empty"), and a big file that disappears while the console receives it is noticed.
+- [x] 2026-12-27: a file that a program on the console has open no longer keeps its whole folder out of the backup. Tried on the Switch 2 with hbmenu.
+
 ## Not tried
 
 The plugin's start with the console and sleep on a real console, playing while a backup runs, days of running, a real power cut, a full SD card, handheld, the wired network, putting `/kaihen` itself back, a real phone. On Windows and macOS only the automatic tests run.

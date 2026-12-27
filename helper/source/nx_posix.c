@@ -291,16 +291,25 @@ int __wrap_stat(const char *path, struct stat *st) {
 }
 /* AVA1 looks at each entry of a folder it sends with lstat, and leaves out what is neither a file nor a
  * folder. The helper's own folder says it is such a thing, so that /config can be sent without the key; so
- * does what nobody can open. */
+ * does what nobody can open.
+ * A file on the card that another program has open for writing cannot be looked at, and AVA1 would refuse the
+ * whole folder for it. It is listed as a file that nobody may read (no permission bits, no size, no date), which
+ * nothing else here is, and the computer leaves it out and says so. */
 int __wrap_lstat(const char *path, struct stat *st) {
     char buf[PATH_CAP];
-    int folder, rc = 0;
+    int folder, rc = 0, locked = 0;
     const char *p = enter(path, buf, &folder);
     if (!p) return -1;
     if (policy_is_state_dir(path) || too_deep(path, p)) {
         memset(st, 0, sizeof *st);
         st->st_mode = S_IFIFO;
-    } else if (__real_lstat_nx(p, st) != 0 && stat_open(path, st) != 0) {
+    } else if (__real_lstat_nx(p, st) != 0 && (locked = fsdevGetLastResult() == RC_LOCKED, stat_open(path, st) != 0)) {
+        if (locked && p == path) {
+            memset(st, 0, sizeof *st);
+            st->st_mode = S_IFREG;
+            leave(folder);
+            return 0;
+        }
         /* On the card AVA1 often only asks whether something is there; in a save it looks at what was listed. */
         rc = errno == ENOENT && p == path ? -1 : tell("look at", path);
     }
