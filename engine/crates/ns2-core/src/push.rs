@@ -11,6 +11,9 @@ use ava1::source::LocalSource;
 use crate::client::{reason, show, Client, AWAY};
 use crate::Res;
 
+/// How AVA1 on the console (1.0.31 and later) begins to say it.
+pub(crate) const UNFINISHED: &str = "an unfinished upload still has files there";
+
 pub struct Pushed {
     pub done: SendReport,
     /// What this run moved, not the job's size: a resumed job's earlier part cost no time now.
@@ -43,6 +46,13 @@ pub(crate) async fn push(c: &Client, source: Arc<LocalSource>, files: Arc<Manife
                     Ok(done) => break Err(format!("the console ended it ({}): {}", done.status, done.message.unwrap_or_default())),
                     Err(SendError::Disconnected(why)) => why,
                     Err(e @ SendError::OpenTimeout(_)) => e.to_string(),
+                    // Another upload's unfinished files are there. That one does not end by itself: no use asking again.
+                    Err(SendError::Refused { status: gen::ERR_BUSY, message }) if message.starts_with(UNFINISHED) => {
+                        break Err(format!(
+                            "another upload to {dest} has not finished. Start that one again to go on with it, or delete \
+                             {dest}.ava-part on the SD card and try again"
+                        ))
+                    }
                     Err(SendError::Refused { status: status @ gen::ERR_BUSY, message }) => reason(status, message),
                     Err(SendError::Refused { status, message }) => break Err(reason(status, message)),
                     Err(e) => break Err(e.to_string()),

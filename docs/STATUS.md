@@ -15,6 +15,10 @@
 - [x] 2026-12-27: a file that a program on the console has open no longer keeps its whole folder out of the backup. Tried on the Switch 2 with hbmenu.
 - [x] 2026-12-27: AVA1 1.0.30 on both ends. A copy goes on after many broken connections instead of standing still. Copying, cutting off and going on tried on the Switch 2; breaking single connections only on the pretend Switch.
 
+## Since then, not released yet
+
+- [x] 2026-12-27: AVA1 1.0.31 on both ends. A folder sent to a place where another upload was stopped no longer gets that one's unfinished files. Tried on the pretend Switch, not on a console yet.
+
 ## Not tried
 
 The plugin's start with the console and sleep on a real console, playing while a backup runs, days of running, a real power cut, a full SD card, handheld, the wired network, putting `/kaihen` itself back, a real phone. On Windows and macOS only the automatic tests run.

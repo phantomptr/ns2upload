@@ -269,6 +269,22 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn another_uploads_unfinished_files_are_said_at_once() {
+        let b = Bench::new("unfinished").await;
+        let from = b.dir.join("app");
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("a.nro"), b"program").unwrap();
+        *b.console.busy_because.lock().unwrap() = Some(format!("{}: go on with it", crate::push::UNFINISHED));
+        b.console.busy.store(1, SeqCst); // asked again, it would say yes
+        let why = send(&b.client, &from, "/switch").await.err().unwrap().to_string();
+        assert!(why.contains("delete /switch/app.ava-part on the SD card"), "{why}");
+        // Busy with anything else passes: it is asked again.
+        *b.console.busy_because.lock().unwrap() = Some("the console is finishing this job's files; try again".into());
+        b.console.busy.store(1, SeqCst);
+        assert_eq!(send(&b.client, &from, "/switch").await.unwrap().files, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_folder_with_one_file_stays_a_folder() {
         let b = Bench::new("get-one").await;
         b.put("switch/one file/a.bin", b"a");
