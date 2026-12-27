@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-cli"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ns2-core",
  "tokio",
@@ -753,7 +753,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ava1",
  "blake3",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-engine"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "axum",
  "futures-util",

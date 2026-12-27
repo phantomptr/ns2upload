@@ -1,5 +1,16 @@
 # Changes
 
+## 0.0.2
+
+Backups are more complete, and a stopped one can be started again at once.
+
+- When a program on the console has a file open, only that file is left out of the backup, and NS2Upload tells you which one. Before, its whole folder was missing or an older copy, with the homebrew menu open all of `config`.
+- A backup started right after Stop no longer ends with "Directory not empty".
+- A transfer goes on after the connection broke several times. It could stand still although the network was fine again.
+- When a file disappears from the SD card while a folder is being sent there, you are told, and sending it again adds the missing file.
+
+To update, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
+
 ## 0.0.1
 
 The first version: a time machine for your Switch 2.
