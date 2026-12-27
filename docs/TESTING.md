@@ -191,6 +191,14 @@ Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) wa
 - Switch 2, plugin: the same folder test and 14 rounds, then a backup of everything but `/config`, in which hbmenu had a file open. Background was switched off again.
 - Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. The first rests on AVA1's own tests, the second on ours for the PC.
 
+### AVA1 1.0.30 — 2026-12-27
+
+Two fixes that concern us. After enough broken connections a copy could stand still although the network was fine again; now it goes on. And before the console puts a received folder in its place, it looks whether every file is still there.
+
+- PC tests: all pass. Pretend Switch, both ends built with it: 35 of 35, the lost network and the stopped backups among them.
+- A file that another program has open still counts as there, so the new check and the one below go together (read in the source; the tests of both pass).
+- Not tried on a console yet.
+
 ### Only the file that is open — 2026-12-27
 
 Until now one file that a program had open cost everything beside it: with hbmenu running, all of `/config` was missing from a backup or was the copy from before. Now only that file is, and it is named.
