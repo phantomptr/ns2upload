@@ -20,13 +20,18 @@
 - [x] 2026-12-27: AVA1 1.0.31 on both ends. A folder sent to a place where another upload was stopped no longer gets that one's unfinished files. Tried on the pretend Switch and on the Switch 2.
 - [x] 2026-12-27: qrcode 0.15 for the phone's QR code. A QR reader on a computer reads the same link from it; not tried with a phone's camera.
 
+## Next: 0.0.4
+
+- [x] 2026-12-27: finding the console without typing its address, and again when its address changed. Tried with the Switch 2.
+- [x] 2026-12-27: every controller works in the console's program, not only the first. Tried with a second one on the Switch 2.
+
 ## Not tried
 
 The plugin's start with the console and sleep on a real console, playing while a backup runs, days of running, a real power cut, a full SD card, handheld, the wired network, putting `/kaihen` itself back, a real phone. On Windows and macOS only the automatic tests run.
 
 ## Ideas for later
 
-1. Finding the console without typing its address, and more than one console.
+1. More than one console.
 2. Put back only what changed since a chosen version.
 3. Encrypted backups.
 4. Restores that go on after `ns2upload` was closed in the middle of an upload. (A lost connection is no problem already.)

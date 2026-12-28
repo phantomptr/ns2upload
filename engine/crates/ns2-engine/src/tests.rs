@@ -112,6 +112,67 @@ async fn backs_up_when_the_console_comes_and_puts_back() {
     assert_eq!(e.post("/api/restore", json!({ "version": v[0]["name"], "what": "../x" })).await.0, 400);
 }
 
+/// The console, and an address where nobody answers.
+fn two_places(e: &Engine) -> Vec<std::net::SocketAddrV4> {
+    vec!["127.0.0.1:1".parse().unwrap(), e.bench.client.addr.parse().unwrap()]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn finds_the_console_for_the_page() {
+    let e = Engine::new("engine-find").await;
+    e.app.places.set(two_places(&e)).unwrap();
+    assert_eq!(e.post("/api/find", json!({})).await, (200, json!([e.bench.client.addr])));
+    assert_eq!(e.get("/api/state").await["settings"]["console"], "", "a person chooses");
+}
+
+/// An engine that was started again after its console got another address.
+async fn moved(name: &str, key: impl Fn([u8; 32]) -> [u8; 32], old: &str) -> Engine {
+    let bench = Bench::new(name).await;
+    let ns2_core::client::Pairing::Known(s) = bench.client.pair().await.unwrap() else { panic!("they know each other") };
+    let key: String = key(s.peer_key()).iter().map(|b| format!("{b:02x}")).collect();
+    s.close().await;
+    let kept = json!({ "settings": { "console": old, "folder": bench.root(), "auto": false }, "console_key": key });
+    std::fs::write(bench.client.state.join("engine.json"), kept.to_string()).unwrap();
+    let e = Engine { app: App::new(bench.client.state.clone(), false).unwrap(), bench };
+    e.app.places.set(two_places(&e)).unwrap();
+    tokio::spawn(watch(e.app.clone()));
+    e
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn follows_its_console_to_another_address() {
+    let e = moved("engine-moved", |k| k, "127.0.0.1:1").await;
+    let s = e.until("found again", |s| s["console"]["state"] == "here").await;
+    assert_eq!(s["settings"]["console"], json!(e.bench.client.addr));
+    let kept = std::fs::read_to_string(e.bench.client.state.join("engine.json")).unwrap();
+    assert!(kept.contains(&e.bench.client.addr), "also after the next start: {kept}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn does_not_follow_another_console() {
+    let e = moved("engine-other", |mut k| { k[0] ^= 1; k }, "127.0.0.1:1").await;
+    let named = moved("engine-named", |k| k, "localhost:1").await; // a name is the person's own business
+    tokio::time::sleep(Duration::from_secs(7)).await; // the second look comes after 4
+    for (e, old) in [(&e, "127.0.0.1:1"), (&named, "localhost:1")] {
+        let s = e.get("/api/state").await;
+        assert_eq!((&s["settings"]["console"], &s["console"]["state"]), (&json!(old), &json!("away")));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remembers_which_console_it_was() {
+    let e = Engine::new("engine-key").await;
+    let key = || serde_json::from_slice::<Value>(&std::fs::read(e.bench.client.state.join("engine.json")).unwrap()).unwrap()["console_key"].clone();
+    e.settings(false).await;
+    e.until("here", |s| s["console"]["state"] == "here").await;
+    assert_eq!(key().as_str().unwrap().len(), 64);
+    e.settings(true).await;
+    assert!(key().is_string(), "the same console with other settings");
+    let other = json!({ "console": "127.0.0.1:1", "folder": e.bench.root(), "auto": false });
+    assert_eq!(e.post("/api/settings", other).await.0, 200);
+    assert_eq!(key(), Value::Null, "somebody typed another address: perhaps another console");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sends_files_and_folders_from_the_browser() {
     let e = Engine::new("engine-send").await;

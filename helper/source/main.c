@@ -79,8 +79,8 @@ int main(void) {
     unsigned tick = 0;
     consoleInit(NULL);
     log_start();
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    padInitializeDefault(&pad);
+    padConfigureInput(8, HidNpadStyleSet_NpadStandard); /* whoever holds a controller, as in hbmenu */
+    padInitializeAny(&pad);
     appletSetAutoSleepDisabled(true); /* asleep, the console drops the network */
     appletSetFocusHandlingMode(AppletFocusHandlingMode_NoSuspend); /* keep going behind the HOME menu */
     printf("Starting...\n");

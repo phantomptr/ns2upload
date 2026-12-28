@@ -1,12 +1,13 @@
 //! What the engine knows and does: the settings, whether the console is there, and the one job at a time.
 use std::collections::HashMap;
 use std::future::Future;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use ns2_core::client::{mode, Client, CodeWanted, Hold, Mode, Moved, Pairing, Say};
-use ns2_core::{backup, names, restore, transfer, versions, Res};
+use ns2_core::{backup, find, names, restore, transfer, versions, Res};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
@@ -27,6 +28,9 @@ pub struct Settings {
 struct Kept {
     settings: Settings,
     key: Option<String>,
+    /// The public key of the console at that address: by it the same one is found again at another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    console_key: Option<String>,
     /// When a backup last ended well, in seconds since 1970, and in which folder.
     backed_up: u64,
     backed_up_to: String,
@@ -107,6 +111,10 @@ pub struct App {
     seen: Mutex<Option<(transfer::Tree, Instant, u64)>>,
     pub autostart: OnceLock<Autostart>,
     pub quit: Notify,
+    /// One search of the network at a time.
+    finding: tokio::sync::Mutex<()>,
+    /// For tests: where to look instead of the home network.
+    pub places: OnceLock<Vec<SocketAddrV4>>,
 }
 
 pub struct Busy;
@@ -158,6 +166,8 @@ impl App {
             seen: Mutex::default(),
             autostart: OnceLock::new(),
             quit: Notify::new(),
+            finding: Default::default(),
+            places: OnceLock::new(),
         }))
     }
 
@@ -170,7 +180,12 @@ impl App {
         if !s.console.chars().all(ok) {
             return Err("the console's address looks like 192.168.1.20: NS2Upload shows it on the TV".into());
         }
-        self.change(|k| k.settings = s.clone())?;
+        self.change(|k| {
+            if k.settings.console != s.console {
+                k.console_key = None; // perhaps another console
+            }
+            k.settings = s.clone();
+        })?;
         *self.settings.lock().unwrap() = s;
         self.look.notify_one();
         Ok(())
@@ -184,6 +199,39 @@ impl App {
         let mut kept = self.kept()?;
         how(&mut kept);
         keep(&self.dir, &kept)
+    }
+
+    async fn search(&self) -> Res<Vec<find::Found>> {
+        let _one = self.finding.lock().await;
+        let last = place(&self.settings.lock().unwrap().console).map(|p| *p.ip());
+        find::look(self.places.get().cloned().unwrap_or_else(|| find::places(last))).await
+    }
+    /// The addresses at which a console answers.
+    pub async fn find(&self) -> Res<Vec<String>> {
+        Ok(self.search().await?.iter().map(find::Found::address).collect())
+    }
+    /// The console that was at `old` and is not any more: a router can give it another address. Only that one, by its key.
+    async fn follow(&self, old: &str) -> Res<()> {
+        let (Some(key), Some(_)) = (self.kept()?.console_key, place(old)) else { return Ok(()) };
+        let found = self.search().await?;
+        let Some(new) = found.iter().find(|f| hex(&f.key) == key).map(find::Found::address) else { return Ok(()) };
+        let mut settings = self.settings.lock().unwrap();
+        if settings.console == old && new != old {
+            self.change(|k| k.settings.console = new.clone())?;
+            settings.console = new;
+        }
+        Ok(())
+    }
+    fn remember(&self, console: &str, key: &[u8; 32]) -> Res<()> {
+        let key = Some(hex(key));
+        if self.kept()?.console_key == key {
+            return Ok(());
+        }
+        self.change(|k| {
+            if k.settings.console == console {
+                k.console_key = key;
+            }
+        })
     }
 
     /// Where the versions are. On a drive that is not connected now they are not gone, and a new folder in its
@@ -510,6 +558,15 @@ impl App {
     }
 }
 
+fn hex(key: &[u8; 32]) -> String {
+    key.iter().map(|b| format!("{b:02x}")).collect()
+}
+/// An address in numbers. A name stays what it is: whoever gave it to the console keeps it right.
+fn place(console: &str) -> Option<SocketAddrV4> {
+    let alone = || console.parse::<Ipv4Addr>().ok().map(|ip| SocketAddrV4::new(ip, ns2_core::client::PORT));
+    console.parse().ok().or_else(alone)
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
@@ -528,6 +585,8 @@ pub(crate) fn due(game_before: u64, game: u64, came: bool, since: Duration) -> b
 /// A look at the console while it is there, and the time between two backups that did not go well.
 const LOOK: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 20 });
 const AGAIN: Duration = Duration::from_secs(15 * 60);
+/// Between two searches for a console that is away. Mostly it is only asleep.
+const SEARCH: Duration = Duration::from_secs(10 * 60);
 
 fn keep(dir: &Path, k: &Kept) -> Res<()> {
     let (path, tmp) = (dir.join("engine.json"), dir.join("engine.json.new"));
@@ -546,6 +605,7 @@ pub async fn watch(app: Arc<App>) {
     let mut here = String::new(); // the console that was there at the last look
     let (mut game, mut tried) = (0, None::<Instant>); // of a console with the plugin
     let mut was = Mode::default();
+    let mut away = None::<Option<Instant>>; // since the last look; and when it was searched for
     loop {
         app.code.lock().unwrap().take_if(|(.., since)| since.elapsed() > CODE_LASTS);
         let settings = app.settings.lock().unwrap().clone();
@@ -563,6 +623,8 @@ pub async fn watch(app: Arc<App>) {
         let session = match c.pair().await {
             Ok(Pairing::Known(s)) => match (c.info(&s).await, mode(&s).await) {
                 (Ok(i), Ok(m)) => {
+                    let _ = app.remember(&settings.console, &s.peer_key());
+                    away = None;
                     set(Console::Here { name: i.name, firmware: i.firmware, helper: i.helper, background: m.background });
                     Some((s, m))
                 }
@@ -587,6 +649,18 @@ pub async fn watch(app: Arc<App>) {
         };
         drop(hold);
         let Some((s, mut m)) = session else {
+            // Not at the first look: it may only be changing between the program and the plugin.
+            if away.is_some_and(|searched| searched.is_none_or(|t| t.elapsed() > SEARCH)) {
+                away = Some(Some(Instant::now()));
+                tokio::select! {
+                    _ = app.follow(&settings.console) => {}
+                    () = app.look.notified() => {}
+                }
+                if app.settings.lock().unwrap().console != settings.console {
+                    continue;
+                }
+            }
+            away.get_or_insert(None);
             tokio::select! {
                 () = tokio::time::sleep(Duration::from_secs(4)) => {}
                 () = app.look.notified() => {}

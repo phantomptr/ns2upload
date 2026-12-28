@@ -49,6 +49,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/phone.svg", get(phone))
         .route("/api/state", get(state))
         .route("/api/settings", post(settings))
+        .route("/api/find", post(find_consoles))
         .route("/api/code", post(code))
         .route("/api/backup", post(|State(a): Shared| async move { started(a.backup(false)) }))
         .route("/api/stop", post(|State(a): Shared| async move { a.stop()?; Answer::Ok(Json(json!({}))) }))
@@ -89,6 +90,10 @@ async fn phone(State(a): Shared) -> Response {
 async fn settings(State(a): Shared, Json(s): Json<Settings>) -> Answer {
     a.set(s)?;
     Ok(Json(json!({})))
+}
+/// Consoles in the home network, for a person to choose from.
+async fn find_consoles(State(a): Shared) -> Answer {
+    Ok(Json(json!(a.find().await?)))
 }
 #[derive(Deserialize)]
 struct Code {

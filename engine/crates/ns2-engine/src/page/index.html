@@ -18,6 +18,7 @@
     <div id="now" class="stop now">
       <h2 id="console">Looking for the console</h2>
       <p id="console-more"></p>
+      <div id="found" class="row" aria-live="polite" hidden></div>
       <form id="pair" hidden>
         <label>Code on the TV
           <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" size="7" required>
@@ -50,8 +51,11 @@
     <h2 id="settings-title">Settings</h2>
     <label>Address of the Switch 2
       <input id="set-console" placeholder="192.168.1.20" autocomplete="off" spellcheck="false">
-      <small>Open NS2Upload on the console: it shows its address on the TV.</small>
+      <small>Open NS2Upload on the console: it shows its address on the TV. If that changes later, NS2Upload finds the console again.</small>
     </label>
+    <div class="row"><button type="button" id="find" class="quiet">Look for it</button></div>
+    <p id="find-more" role="status" hidden></p>
+    <div id="find-found" class="row" hidden></div>
     <label>Folder for the backups
       <input id="set-folder" autocomplete="off" spellcheck="false">
       <small>On the computer NS2Upload runs on. Your saves and the console's keys are in it: keep it private.</small>
