@@ -13,6 +13,13 @@
   <button type="button" id="open-settings" class="quiet">Settings</button>
 </header>
 
+<section id="update" class="row" role="status" hidden>
+  <p id="update-line"></p>
+  <progress id="update-bar" max="1" aria-label="Download" hidden></progress>
+  <button type="button" id="update-go">Update</button>
+  <a id="update-more" target="_blank" rel="noreferrer">What is new</a>
+</section>
+
 <main>
   <section id="time" aria-label="Backups">
     <div id="now" class="stop now">
@@ -37,6 +44,10 @@
         <button type="button" id="backup">Back up now</button>
         <button type="button" id="open-send" class="quiet">Send</button>
         <button type="button" id="open-card" class="quiet">SD card</button>
+      </div>
+      <div id="behind" hidden>
+        <p id="behind-line"></p>
+        <button type="button" id="behind-go" class="quiet">Update it on the console</button>
       </div>
     </div>
     <ol id="versions"></ol>
@@ -66,6 +77,15 @@
       <label class="check"><input type="checkbox" id="set-autostart"> Start with this computer</label>
       <small>NS2Upload then runs without a window, so that backups go on after a restart. This page is still at the same address.</small>
     </div>
+    <div>
+      <label class="check"><input type="checkbox" id="set-updates"> Look for new versions</label>
+      <small>Once a day. It asks for the newest version and says nothing about you or your console. You decide whether to install it.</small>
+    </div>
+    <label>Update from
+      <select id="set-from"><option value="">Automatic</option><option value="github">GitHub</option><option value="sourceforge">SourceForge</option></select>
+      <small>Automatic asks GitHub first, and SourceForge when GitHub does not answer. Every file is checked before it is installed, wherever it comes from.</small>
+    </label>
+    <div class="row"><button type="button" id="look" class="quiet">Look now</button><span id="look-more" role="status"></span></div>
     <div id="phone" hidden>
       <h3>On your phone</h3>
       <img src="/phone.svg" alt="Code with the link to this page" width="180" height="180" loading="lazy">

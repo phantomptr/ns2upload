@@ -28,6 +28,7 @@
 ## Next: 0.0.5
 
 - [x] 2026-12-29: AVA1 1.0.32 on both ends. A stopped upload stays when another folder of the same name is sent at once. Tried on the pretend Switch and on the Switch 2.
+- [x] 2026-12-29: updates itself on the computer and the console, from GitHub or SourceForge. Tried on Linux with a silent GitHub, and on the Switch 2.
 
 ## Not tried
 

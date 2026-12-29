@@ -2,11 +2,17 @@
 
 ## 0.0.5
 
+NS2Upload updates itself from now on.
+
+- Once a day it looks for a new version. When there is one, the page says so, and one click installs it. Your backups and settings stay.
+- The page also updates NS2Upload on your console: open it there and press "Update it on the console".
+- When GitHub can't be reached, updates come from SourceForge. You can choose the place in the settings, or switch the looking off. It says nothing about you or your console.
+
 An upload you stopped is safe when you send another folder of the same name right away.
 
 - When you stopped an upload, deleted its empty folder on the SD card and at once sent another folder of the same name, the stopped upload could be thrown away without a word, or the new one ended with "clearing the unfinished copy failed". Now the first one always stays, and NS2Upload tells you what to do. This was rare, and we saw it only in our tests on a computer.
 
-To update, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
+To get this version, replace both by hand one last time: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
 
 ## 0.0.4
 

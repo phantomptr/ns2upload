@@ -13,9 +13,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Each can be part of a GPL-3.0-or-later program.
+# Each can be part of a GPL-3.0-or-later program. CDLA-Permissive-2.0 is for data: the list of the web's certificate
+# authorities (webpki-roots), which only has to come with its license text.
 ALLOWED = {"MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD",
-           "Zlib", "BSL-1.0", "CC0-1.0", "Unicode-3.0", "Unlicense"}
+           "Zlib", "BSL-1.0", "CC0-1.0", "Unicode-3.0", "Unlicense", "CDLA-Permissive-2.0"}
 LICENSE_FILE = re.compile(r"^(un)?licen[cs]e|^copying|^notice|^copyright", re.I)
 AVA1, KAIHEN = "third_party/ava1", "third_party/kaihen/libkaihen"
 # What is in the console's program, and AVA1 in the computer's too.

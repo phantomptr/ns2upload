@@ -199,6 +199,15 @@ Emutron found this in 0.0.4 on a very busy computer: an upload is stopped, its e
 - Switch 2, plugin: that case four times, the folder deleted over FTP about 10 ms after the upload was cut off. The other folder is refused every time within 3 s, with what to do; the first upload then goes on where it was and comes back the same. The fault itself was never seen on a console, so this shows that the new build is right there, not that the old one was wrong.
 - Switch 2, the program and the plugin, each: a new folder with big files, cut off in the middle and sent on, nothing twice, comes back the same; `tools/cut_off.py` 14 rounds. The program: a full backup, and at once again: nothing changed. Console program `c6b9dd6d…`; Background was switched off again.
 
+### Updates — 2026-12-29
+
+- PC tests: the order of the places, a silent and a refused connection, lists with a wrong or no signature, files that are too short, too long or another one, a new program that does not start here, a second click, an update while a job runs.
+- `tools/try_update.sh` with the real programs: 0.0.1 becomes 99.0.0 with the same settings and options, once with GitHub, once only with its other address, once only with SourceForge; a list that was changed is not believed. It runs on GitHub for every system.
+- The real places, each asked for the file of 0.0.4: all three give the right one (GitHub 0.4 s, its other address 0.6 s, SourceForge 6 s).
+- The page in Chromium, also 400 px wide: "Look now", the notice, "Update", and the page comes back with the new version.
+- Switch 2, from the page: 0.0.4 over 0.0.5 while the program was open there, then 0.0.5 over 0.0.4 through the plugin. Each time the other version ran after opening it again, and it brought its plugin up to date. hbmenu may show the old number until it is opened again. Background was switched off again.
+- Not tried: an update from one real release to the next, because 0.0.5 is the first that can.
+
 ### 0.0.3, with AVA1 1.0.31 — 2026-12-27
 
 Not in 0.0.2, which has this fault: an upload of a folder is stopped, somebody deletes its empty folder on the SD card, and another folder of the same name is sent there. The new folder then also held the first one's unfinished files, and was reported as done. Now the console refuses it, and `ns2` says at once that the first upload can be started again or `<name>.ava-part` deleted. Without our change it would have asked again for two minutes and then said that the console did not come back.

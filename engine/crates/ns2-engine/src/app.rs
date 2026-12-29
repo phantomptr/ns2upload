@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 use crate::autostart::Autostart;
+use crate::update::{News, Places, Release};
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
 #[serde(default)]
@@ -22,6 +24,10 @@ pub struct Settings {
     pub folder: String,
     /// Back up without being asked: see `due`.
     pub auto: bool,
+    /// Do not look for new versions of NS2Upload.
+    pub no_updates: bool,
+    /// Who is asked for them first: "github", "sourceforge", or empty for automatic.
+    pub update_from: String,
 }
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -115,6 +121,13 @@ pub struct App {
     finding: tokio::sync::Mutex<()>,
     /// For tests: where to look instead of the home network.
     pub places: OnceLock<Vec<SocketAddrV4>>,
+    /// This program's file. Asked for once: Linux gives another answer when it was replaced.
+    pub program: PathBuf,
+    pub news: Mutex<News>,
+    pub release: Mutex<Option<Release>>,
+    pub places_for_updates: Places,
+    /// After `quit`: start the program that is there then.
+    pub again: AtomicBool,
 }
 
 pub struct Busy;
@@ -123,6 +136,13 @@ pub struct Incoming(pub PathBuf);
 impl Drop for Incoming {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+/// See `last_job`: when it is dropped, others may start again.
+pub struct LastJob(Arc<App>, u64);
+impl Drop for LastJob {
+    fn drop(&mut self) {
+        self.0.ended(self.1, Ok(String::new()));
     }
 }
 const CODE_LASTS: Duration = Duration::from_secs(60);
@@ -168,6 +188,11 @@ impl App {
             quit: Notify::new(),
             finding: Default::default(),
             places: OnceLock::new(),
+            program: std::env::current_exe()?.canonicalize()?,
+            news: Mutex::default(),
+            release: Mutex::default(),
+            places_for_updates: Places::default(),
+            again: AtomicBool::new(false),
         }))
     }
 
@@ -279,7 +304,7 @@ impl App {
     }
 
     /// Starts a job, unless one is running. Its future ends with a sentence for the person.
-    fn start<F, W>(self: &Arc<Self>, kind: &'static str, about: String, work: W) -> Result<u64, Busy>
+    pub fn start<F, W>(self: &Arc<Self>, kind: &'static str, about: String, work: W) -> Result<u64, Busy>
     where
         F: Future<Output = Res<String>> + Send + 'static,
         W: FnOnce(Client) -> F + Send + 'static,
@@ -397,7 +422,7 @@ impl App {
         })
     }
 
-    fn incoming(&self) -> Res<(u64, Incoming)> {
+    pub fn incoming(&self) -> Res<(u64, Incoming)> {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let i = Incoming(self.dir.join("incoming").join(n.to_string()));
@@ -500,6 +525,16 @@ impl App {
             }
         }
     }
+    /// Takes the place of a job, so that no other starts any more. None while one runs.
+    pub fn last_job(self: &Arc<Self>) -> Option<LastJob> {
+        let mut j = self.job.lock().unwrap();
+        if j.running {
+            return None;
+        }
+        *j = Job { id: j.id + 1, kind: "update", running: true, ..Default::default() };
+        Some(LastJob(self.clone(), j.id))
+    }
+
     pub fn end(&self) -> Res<()> {
         let j = self.job.lock().unwrap();
         if j.running && j.kind == "restore" {
@@ -567,7 +602,7 @@ fn place(console: &str) -> Option<SocketAddrV4> {
     console.parse().ok().or_else(alone)
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 

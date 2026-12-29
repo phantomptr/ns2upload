@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::app::{App, Busy, Settings};
+use crate::update::{newer, VERSION};
 use crate::{guard, mcp};
 
 type Shared = State<Arc<App>>;
@@ -66,6 +67,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/ready", get(ready))
         .route("/api/leave-out", post(leave_out))
         .route("/api/autostart", post(|State(a): Shared, Json(s): Json<Switch>| async move { a.start_with_computer(s.on)?; Answer::Ok(Json(json!({}))) }))
+        .route("/api/update/look", post(|State(a): Shared| async move { a.look_for_update().await?; Answer::Ok(Json(json!({}))) }))
+        .route("/api/update", post(|State(a): Shared| async move { a.update()?; Answer::Ok(Json(json!({}))) }))
+        .route("/api/update/console", post(|State(a): Shared| async move { started(a.update_console()) }))
         .route("/api/quit", post(|State(a): Shared| async move { a.end()?; Answer::Ok(Json(json!({}))) }))
         .route("/mcp", post(mcp::answer))
         .layer(middleware::from_fn_with_state(app.clone(), guard::guard))
@@ -76,7 +80,10 @@ async fn state(State(a): Shared) -> Json<Value> {
     let (settings, console, job) = (a.settings.lock().unwrap().clone(), a.console.lock().unwrap().clone(), a.job.lock().unwrap().clone());
     // None: this system cannot start it with the computer.
     let autostart = a.autostart.get().map(|s| s.is_on());
-    Json(json!({ "engine": env!("CARGO_PKG_VERSION"), "settings": settings, "console": console, "job": job, "phone": a.phone.get(), "autostart": autostart }))
+    let update = a.news.lock().unwrap().clone();
+    // The two belong together: a console that is behind is offered this version.
+    let behind = matches!(&console, crate::app::Console::Here { helper, .. } if newer(VERSION, helper));
+    Json(json!({ "engine": VERSION, "update": update, "console_behind": behind, "settings": settings, "console": console, "job": job, "phone": a.phone.get(), "autostart": autostart }))
 }
 
 async fn phone(State(a): Shared) -> Response {
