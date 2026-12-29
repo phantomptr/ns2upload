@@ -1,7 +1,7 @@
 #include "background.h"
 
 #if !__has_include("plugin_nso.h")
-/* Built without the plugin, as the console-testbed does: then there is none. */
+/* Built without the plugin, as Emutron does: then there is none. */
 void background_take_over(void) {}
 void background_hand_over(void) {}
 void background_switch(int on) { (void)on; }

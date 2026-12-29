@@ -339,7 +339,7 @@ int __wrap_open(const char *path, int flags, int mode) {
     leave(folder);
     if (fsdevGetLastResult() == RC_LOCKED && err == EIO) {
         /* Open elsewhere (one writer or many readers here): not a broken card, so say what it is. */
-        /* Not worth a line for AVA1's look at a live job's journal: it skips the job, as it should. */
+        /* Not worth a line when AVA1 looks at a live job's journal: EBUSY tells it that the job is alive. */
         if ((flags & O_ACCMODE) != O_RDONLY) fprintf(stderr, "[sd] %s is in use\n", path);
         err = EBUSY;
     } else if ((flags & O_ACCMODE) == O_RDONLY && !(flags & O_CREAT) && g_stand_in[0] && stat(path, &st) == 0 &&

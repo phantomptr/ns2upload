@@ -1,5 +1,13 @@
 # Changes
 
+## 0.0.5
+
+An upload you stopped is safe when you send another folder of the same name right away.
+
+- When you stopped an upload, deleted its empty folder on the SD card and at once sent another folder of the same name, the stopped upload could be thrown away without a word, or the new one ended with "clearing the unfinished copy failed". Now the first one always stays, and NS2Upload tells you what to do. This was rare, and we saw it only in our tests on a computer.
+
+To update, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
+
 ## 0.0.4
 
 NS2Upload finds your Switch 2 by itself.

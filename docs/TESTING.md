@@ -1,6 +1,6 @@
 # What was tested, and how
 
-Everything here ran on one Switch 2 unless it says "pretend Switch": that is the console-testbed (not public yet), which runs the helper's own source on a computer.
+Everything here ran on one Switch 2 unless it says "pretend Switch": that is Emutron (our pretend consoles, not public yet; called console-testbed until 2026-12-29), which runs the helper's own source on a computer.
 
 ## Helper on the Switch 2 — 2026-12-23
 
@@ -105,14 +105,14 @@ The lock is now picked by the handle that the copies share.
 
 ## A backup started again right after one was stopped — 2026-12-23
 
-Found by the console-testbed's pretend Switch: `ns2 backup` killed and started again within milliseconds sometimes left out its first item and gave no reason.
+Found by Emutron's pretend Switch: `ns2 backup` killed and started again within milliseconds sometimes left out its first item and gave no reason.
 
 - Cause: a download of the same place has the same job id. While the console still walks that folder for the killed run, it cannot start a second job of that id, and AVA1 answers BUSY without a message. The client took that for a final no. Now it asks again for up to 60 s (5 s in the runs below; a big folder can take the console longer), and a refusal always has a reason.
 - The helper closed all saves when it saw nobody connected, also one that a device had opened since it looked. Now it closes only those opened before it looked.
 - Pretend Switch, 1200 files in the first folder: 9 of 150 restarts went wrong with the old version, 0 of 150 with the new one. Saves, with a pause added at the critical place in the helper: 7 of 370 backups missed the save with the old helper, 0 of 370 with the new one. All 16 NS2Upload tests pass.
 - PC: a new test gave the same empty reason with the old client and passes with the new one.
 - Switch 2, helper with the fix: `tools/cut_off.py` 14 rounds, 8 backups killed and started again (4 with the old client, 4 with the new), a full backup and closing with + all went well. The failure itself was not seen on the console, not even with the old client.
-- The console-testbed's own loop, which first showed it (35 of 560), gave 0 of 475 with the fix.
+- Emutron's own loop, which first showed it (35 of 560), gave 0 of 475 with the fix.
 - The page, on the pretend Switch: Stop followed at once by Backup, one to three times in a row. 360 stops hit a running backup; all 187 backups at the end were complete and the same as the console's files and save.
 
 ## The plugin — 2026-12-24
@@ -131,7 +131,7 @@ Switch 2, system 23.0.1, kaiHEN 20261219.1 on the card (protocol 14), AVA1 1.0.2
 | That game's title screen and film meanwhile | 56.5 pictures a second over 40 s, one stutter; no difference seen to without. **Not measured while playing** |
 | A plugin made to crash after 15 s | only the plugin was gone; hbmenu went on. Next start: it switched itself off, and the program said so |
 | Restore while only the plugin answers | refused before anything happens; after opening the program: put back and checked |
-| console-testbed | 16 of 16 (the program's code, not the plugin) |
+| Emutron | 16 of 16 (the program's code, not the plugin) |
 
 Mistakes found on the way: libnx starts threads on a set of cores that a plugin may not choose; AVA1 kept finished transfers for 10 s and cut-off ones for 10 minutes, with all their memory; a short time for the latter ended transfers of big folders before they began.
 
@@ -139,7 +139,7 @@ Not tried on the console: starting together with it, sleep (both only on the pre
 
 ### Cut off again and again — 2026-12-24
 
-The console-testbed now runs the plugin as well, and cut off 18 transfers of up to 150 MiB after 0.1 to 0.6 s each. That filled the plugin's memory (63 of 64 MiB), and it could stay full for two minutes.
+Emutron now runs the plugin as well, and cut off 18 transfers of up to 150 MiB after 0.1 to 0.6 s each. That filled the plugin's memory (63 of 64 MiB), and it could stay full for two minutes.
 
 - A transfer whose connection is gone is now released after a second. Pretend Switch: at most 45 MiB, nothing refused, everything works again after 1 to 3 s (3 runs); all 20 tests pass.
 - `ns2 get` from a console that was busy or out of memory asked for the file a second time as a folder: "File exists", or a folder of that name with the file in it. Now it waits for a busy console, and asks for a folder only when the console says that it is one. A PC test had the wrong result before.
@@ -147,7 +147,7 @@ The console-testbed now runs the plugin as well, and cut off 18 transfers of up 
 
 ### A folder with one file, fetched — 2026-12-24
 
-Found by the console-testbed: `ns2 get` of a folder that holds exactly one file made a file with the folder's name. The helper sends whatever is there, however it was asked for, and one file looks the same either way. Now `ns2` also asks for that file *inside* the path, which only a folder has. Backups and sending were never affected.
+Found by Emutron: `ns2 get` of a folder that holds exactly one file made a file with the folder's name. The helper sends whatever is there, however it was asked for, and one file looks the same either way. Now `ns2` also asks for that file *inside* the path, which only a folder has. Backups and sending were never affected.
 
 - The PC's stand-in console was stricter than the real helper and hid it; it behaves like the helper now. The new test has the reported result with the old code.
 - Pretend Switch: 21 of 21. Not repeated on the real Switch 2; only the computer's side changed.
@@ -161,7 +161,7 @@ It has settings for programs with little memory, so the plugin no longer changes
 
 ### Start and sleep, on the pretend Switch — 2026-12-24
 
-The console-testbed's Switch now starts the plugin with the console, can bring its network up late, and puts the plugin to sleep. How a real Switch 2 behaves there is a guess until it has been tried.
+Emutron's Switch now starts the plugin with the console, can bring its network up late, and puts the plugin to sleep. How a real Switch 2 behaves there is a guess until it has been tried.
 
 - **Found and fixed:** a console restarted within the plugin's first minute looked like a crash, and Background was off from then on. Now that takes two bad starts in a row.
 - **Found and fixed:** when the network was not ready at its start, the plugin waited forever without trying again. Now it tries every 5 seconds.
@@ -191,6 +191,14 @@ Not in 0.0.1. Its main fix (a file missing from a copy that said it was done) wa
 - Switch 2, plugin: the same folder test and 14 rounds, then a backup of everything but `/config`, in which hbmenu had a file open. Background was switched off again.
 - Not tried on a console: deleting a big file while it arrives, and Stop with an immediate new start. The first rests on AVA1's own tests, the second on ours for the PC.
 
+### 0.0.5, with AVA1 1.0.32 — 2026-12-29
+
+Emutron found this in 0.0.4 on a very busy computer: an upload is stopped, its empty folder deleted, and at once another folder of the same name is sent. The console was still closing the first upload, took that for "nobody has files there", and threw it away or ended with "clearing the unfinished copy failed". The fix is AVA1's; no code of ours changed.
+
+- PC tests: all pass. Pretend Switch: 36 of 36. Emutron's own runs under load: 18 of 24 failed with 0.0.4, none of 24 with the fix.
+- Switch 2, plugin: that case four times, the folder deleted over FTP about 10 ms after the upload was cut off. The other folder is refused every time within 3 s, with what to do; the first upload then goes on where it was and comes back the same. The fault itself was never seen on a console, so this shows that the new build is right there, not that the old one was wrong.
+- Switch 2, the program and the plugin, each: a new folder with big files, cut off in the middle and sent on, nothing twice, comes back the same; `tools/cut_off.py` 14 rounds. The program: a full backup, and at once again: nothing changed. Console program `c6b9dd6d…`; Background was switched off again.
+
 ### 0.0.3, with AVA1 1.0.31 — 2026-12-27
 
 Not in 0.0.2, which has this fault: an upload of a folder is stopped, somebody deletes its empty folder on the SD card, and another folder of the same name is sent there. The new folder then also held the first one's unfinished files, and was reported as done. Now the console refuses it, and `ns2` says at once that the first upload can be started again or `<name>.ava-part` deleted. Without our change it would have asked again for two minutes and then said that the console did not come back.
@@ -216,7 +224,7 @@ Two fixes that concern us. After enough broken connections a copy could stand st
 Until now one file that a program had open cost everything beside it: with hbmenu running, all of `/config` was missing from a backup or was the copy from before. Now only that file is, and it is named.
 
 - One new PC test and one more part in the helper's own; both cover the way back too: a folder is not put back from a version that lacks one of its files, or over a file that cannot be backed up.
-- Pretend Switch: 35 of 35, with a test of its own by the console-testbed that failed before. The computer's programs of 0.0.1 with the new console program behave as before.
+- Pretend Switch: 35 of 35, with a test of its own by Emutron that failed before. The computer's programs of 0.0.1 with the new console program behave as before.
 - Switch 2, plugin, with hbmenu open: everything in `/config` but one file, a cache of hbmenu's, which is named. A download of the folder is refused and names it as well. With the program open instead: complete, and a download of `/config` is identical to the backup. With hbmenu open again: nothing changed, that file is the copy from before and named. Console program `e440ebfe…`; Background was switched off again.
 
 Not tried on the console: putting something back while a file is open.
