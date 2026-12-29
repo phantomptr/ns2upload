@@ -8,6 +8,7 @@ make helper                          # helper/build/ns2upload.nro
 make test                            # the parts that run on the PC
 make send CONSOLE=<console address>  # hbmenu: press Y first, wait for "Waiting for nxlink to connect"
 cargo build --release --manifest-path engine/Cargo.toml
+engine/target/release/ns2 find       # consoles in the home network
 engine/target/release/ns2 <console address> info
 engine/target/release/ns2 <console address> send <file or folder> /switch
 engine/target/release/ns2 <console address> get /config/ns2upload/log.txt .
@@ -41,7 +42,7 @@ docker run -d --name ns2upload -p 19410:19410 -e NS2UPLOAD_HOST=<this computer's
 docker logs ns2upload              # the link with the key
 ```
 
-It runs as user 1000, who must be able to write to the backup folder. The console must be reachable from the container.
+It runs as user 1000, who must be able to write to the backup folder. The console must be reachable from the container. Type its address: from in there NS2Upload cannot see your home network to look for it.
 
 ### For an agent
 

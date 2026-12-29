@@ -28,7 +28,7 @@ const day = (s) => {
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== today.getFullYear() && { year: 'numeric' }) });
 };
 
-let state, versions = [], chosen, picked = false, seenJob, asked = false;
+let state, versions = [], chosen, picked = false, seenJob;
 let upload; // files on their way from this browser: { name, bytes, of }
 let onCard = false; // the right side shows the SD card, not a backup
 let wanted; // the job that copies something for this browser
@@ -37,7 +37,7 @@ let trouble; // what went wrong here, shown until the next job
 // ---- now: the console and the running job
 
 const sentences = {
-  unset: () => ['Where is your Switch 2?', 'Open NS2Upload on the console. It shows its address on the TV: enter it in the settings.'],
+  unset: () => ['Where is your Switch 2?', 'Open NS2Upload on the console. A moment later it shows up here.'],
   away: () => ['The console is not there', 'Open NS2Upload on the console. Its backups can still be looked at here.'],
   stranger: () => ['The console does not know this computer yet', 'Press Y, Pair a device, on the console. A code comes up on the TV.'],
   code: () => ['Pair with the console', 'It shows a code on the TV now. Type it here, once for this computer.'],
@@ -45,7 +45,7 @@ const sentences = {
 };
 
 function showNow() {
-  const { console: c, job: j, settings } = state;
+  const { console: c, job: j } = state;
   const [title, more] = sentences[c.state](c);
   $('console').textContent = title;
   $('console-more').textContent = more;
@@ -84,7 +84,27 @@ function showNow() {
   }
   if ($('ask').open) canPutBack();
   $('phone').hidden = !state.phone;
-  if (c.state === 'unset' && !asked && !settings.console) { asked = true; openSettings(); }
+  $('found').hidden = c.state !== 'unset';
+  if (c.state === 'unset') seek();
+}
+
+// Looks through the home network for as long as somebody waits here for the first console.
+let seeking = false;
+async function seek() {
+  if (seeking || document.hidden || document.querySelector('dialog[open]')) return;
+  seeking = true;
+  const use = (console) => call('/api/settings', { ...state.settings, console }).catch(failed);
+  const type = el('button', { type: 'button', className: 'quiet', onclick: openSettings }, 'Type its address');
+  if (!$('found').children.length) $('found').append(type);
+  try {
+    const found = await call('/api/find', {});
+    // Only when it changed: a button that is replaced loses the focus.
+    if ($('found').dataset.found !== `${found}`) {
+      $('found').dataset.found = found;
+      $('found').replaceChildren(...found.map((a) => el('button', { type: 'button', onclick: () => use(a) }, `Use the one at ${a}`)), type);
+    }
+  } catch { /* the next one says it, or the page that NS2Upload is not running */ }
+  setTimeout(() => { seeking = false; }, 3000);
 }
 
 async function look() {
@@ -298,6 +318,7 @@ function ask(v, path, name) {
 function openSettings() {
   const { settings: s, autostart } = state;
   $('set-console').value = s.console;
+  $('find-more').hidden = $('find-found').hidden = true;
   $('set-folder').value = s.folder;
   $('set-auto').checked = s.auto;
   $('autostart').hidden = autostart === null;
@@ -307,6 +328,22 @@ function openSettings() {
     if (autostart !== null && $('set-autostart').checked !== autostart) await call('/api/autostart', { on: $('set-autostart').checked });
   });
 }
+$('find').onclick = async () => {
+  const more = $('find-more'), list = $('find-found');
+  $('find').disabled = true;
+  list.hidden = true;
+  more.hidden = false;
+  more.textContent = 'Looking through your home network';
+  try {
+    const found = await call('/api/find', {});
+    more.textContent = !found.length ? 'No console answers. Open NS2Upload on it, in the same network as this computer, and look again.'
+      : found.length === 1 ? `Found it at ${found[0]}. Save to use it.` : 'Several consoles answer. The TV says which address is whose.';
+    if (found.length === 1) $('set-console').value = found[0];
+    list.hidden = found.length < 2;
+    list.replaceChildren(...found.map((a) => el('button', { type: 'button', className: 'quiet', onclick: () => { $('set-console').value = a; } }, a)));
+  } catch (e) { more.textContent = e.message; }
+  $('find').disabled = false;
+};
 $('quit').onclick = async () => {
   try { await call('/api/quit', {}); $('settings').close(); } catch (e) { $('settings').querySelector('.error').textContent = e.message; }
 };

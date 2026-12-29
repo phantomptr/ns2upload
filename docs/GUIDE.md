@@ -24,7 +24,7 @@ You can check a download against `SHA256SUMS.txt` on the release page.
 
 ## The first backup
 
-1. The page asks for the console's address. Enter the one the TV shows, and save.
+1. Open NS2Upload on the console. A few seconds later the page offers it: press **Use the one at …**, with the address the TV shows. If it does not come up, press **Type its address**.
 2. A code comes up on the TV. Type it on the page. You do this once for each computer. For a second computer, press **Y, Pair a device** on the console first.
 3. The first backup starts by itself, or press **Back up now**. It copies everything and takes some minutes. Later ones take seconds.
 
@@ -80,7 +80,7 @@ NS2Upload talks only to your console. It sends nothing to the internet.
 
 | | |
 |---|---|
-| "The console is not there" | Open NS2Upload on the console and compare the address with the one in the settings. Both must be in the same network. |
+| "The console is not there" | Open NS2Upload on the console. If it stays away, press **Look for it** in the settings, or compare the address there with the one on the TV. Both must be in the same network. |
 | "The folder with your backups is not there" | Connect the drive it is on, or choose another folder in the settings. |
 | The code is refused | The TV shows a new one after each try. Type that one. |
 | "in use: close the game first" | Close the game, not just HOME. |

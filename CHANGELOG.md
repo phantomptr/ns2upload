@@ -1,5 +1,15 @@
 # Changes
 
+## 0.0.4
+
+NS2Upload finds your Switch 2 by itself.
+
+- On the first start you no longer have to type the console's address. Open NS2Upload on the console, and the page offers it. Typing the address still works.
+- When your router gives the console another address, NS2Upload finds it again. Before, automatic backups stopped until you corrected the address.
+- On the console, every connected controller works now, not only the first one.
+
+To update, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
+
 ## 0.0.3
 
 A folder you send to the SD card no longer gets files from another upload.

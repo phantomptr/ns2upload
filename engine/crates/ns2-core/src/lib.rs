@@ -2,6 +2,7 @@
 //! the engine with its page (ns2-engine) are two faces of this.
 pub mod backup;
 pub mod client;
+pub mod find;
 pub mod names;
 #[rustfmt::skip]
 #[allow(dead_code)]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ns2_core::client::{mode, Client, Mode, Pairing, Say};
 use ns2_core::versions::{by_item, changes, How, Version};
-use ns2_core::{backup, restore, transfer, Res};
+use ns2_core::{backup, find, restore, transfer, Res};
 
 const USAGE: &str = "usage: ns2 [--state <folder>] <console address> <command>
 
@@ -26,6 +26,7 @@ const USAGE: &str = "usage: ns2 [--state <folder>] <console address> <command>
                           puts that part of a backup back: setup/switch/app, a save's folder, or setup for
                           all of it. Backs up first, and asks on the console before it changes anything
 
+ns2 find                  looks for consoles with NS2Upload open in your home network
 ns2 history <folder> [<version>]
                           the versions in a backup folder, or everything that changed in one
 
@@ -160,6 +161,14 @@ async fn run() -> Res<()> {
     };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
+        ["find"] => {
+            let found = find::look(find::places(None)).await?;
+            found.iter().for_each(|f| println!("{}", f.address()));
+            if found.is_empty() {
+                return Err("No console answers. Open NS2Upload on it, in the same network as this computer".into());
+            }
+            Ok(())
+        }
         ["history", folder] => history(folder, None),
         ["history", folder, version] => history(folder, Some(version)),
         [console, "info"] => {

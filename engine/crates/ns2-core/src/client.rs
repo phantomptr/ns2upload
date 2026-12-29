@@ -13,7 +13,7 @@ use ava1::Ava1Error;
 
 use crate::Res;
 
-const PORT: u16 = 9140;
+pub const PORT: u16 = 9140;
 /// How long to wait for a console that went away, with nothing arriving meanwhile.
 pub const AWAY: Duration = Duration::from_secs(120);
 

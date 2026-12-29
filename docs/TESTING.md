@@ -264,6 +264,19 @@ Not tried on the Switch 2: a real power cut in the middle of a restore.
 
 Not tried: the Windows and macOS programs with a real console, or by a person.
 
+## Finding the console — 2026-12-27
+
+- PC tests: 54, 6 new: only neighbours are asked, a console is found among a silent and a talkative stranger while a computer stays connected to it, the engine follows its console to another address, and does not follow another one.
+- Switch 2, with the released 0.0.3 on it: closed, nothing is found; open, it is found. That takes 3 s for each network the computer is in, 9 s here.
+- An engine with a wrong old address had its console back after 19 s.
+- A new engine's page offered the console; searching did not disturb the computer that was connected.
+- With 0.0.4 on it: two searches while the TV waits for a new device show no code there, and Background alone is found too.
+- The page in Chromium, on a narrow screen: "Use the one at …", "Type its address" and "Look for it".
+- Pretend Switch: 36 of 36.
+- **Found and fixed:** the console's program told the system that it is for one player, so a second controller was sent away and could not even close it. With 0.0.4 (`25549954…`) a second one opens pairing, switches Background on and off, goes to HOME and closes it.
+
+Not tried: a router really giving another address, several consoles, Windows and macOS.
+
 ## The SD card on the page, folders, updates, starting with the computer — 2026-12-26
 
 The console's program got an icon and is otherwise the same to the byte: `46cf533c…`, before `43343f57…`. The tests on the Switch 2 up to the last one below ran with an earlier drawing (`1c6e0ae4…`).

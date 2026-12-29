@@ -85,6 +85,13 @@ Where the SD card differs from POSIX. Each of these broke or would have broken A
 - **One connection for each computer**: the helper ends the older one when a computer connects again. So whoever works with the console holds a lock file in the state folder and the others wait (`Client::hold`); the engine's idle connection makes room.
 - **The computer connects to the console**, never the other way: a network may not let the console reach the computer.
 
+### Finding the console
+
+`find.rs` in ns2-core asks every address of the computer's own networks (private ones only, at most the 254 with the same first three numbers) on TCP 9140. AVA1's server gives its key and name in its first answer, before the client says who it is. The search hangs up there, so the TV shows no code and nobody's connection ends. The console needs nothing new for it: 0.0.1 is found too. A question to all at once (broadcast) would need an answer from the console, also from the plugin with its little memory.
+
+- **First start:** the page searches while somebody looks at it and offers what it found. A person chooses, because there can be several.
+- **Another address:** the engine remembers the key of its console. When that is away it searches at the second look and then every 10 minutes, and follows only the same key. An address that is a name is left alone, and an address somebody typed forgets the key.
+
 ### A program, and a plugin behind it
 
 | | Program (`.nro`) | Plugin (`/kaihen/plugins/ns2upload`) |
