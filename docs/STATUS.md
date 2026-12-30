@@ -32,7 +32,7 @@
 
 ## Next: 0.0.6
 
-- [x] 2026-12-30: AVA1 1.0.34 on both ends, and downloads that go on after a break. Tried on the Switch 2 with a connection that breaks every 4 seconds.
+- [x] 2026-12-30: AVA1 1.0.35 on both ends, and downloads and saves that go on after a break. Tried on the Switch 2 with a connection that breaks every 4 seconds.
 
 ## Not tried
 
