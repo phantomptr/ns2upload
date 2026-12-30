@@ -203,6 +203,7 @@ Emutron found this in 0.0.4 on a very busy computer: an upload is stopped, its e
 
 Emutron found it: with a break every 4 s, a backup in 0.0.5 stayed at 36 MB of a file of 240 MB, and a download ended at the first break. AVA1 1.0.34 no longer reads everything again after each break. Ours: a download has a fixed id and goes on, by itself or when it is started again; and a save goes on when its commit number, asked for again after opening it, is still the same. Before, each save began anew after a break, so one that takes longer than the connection lasts never ended.
 
+- Emutron found one more before the release: when the connection broke just as everything had arrived, the finished copy was thrown away and every later break began it from zero. Such a copy is kept now, and only the end of the job is made up for. A new test loses the last word on purpose, for a save, a file and a folder.
 - PC tests: all pass, with new ones for a network that breaks all its connections every 16 MB, for a download that is started again, and for a save that stayed the same. The one for a save that changed in between is as before. Pretend Switch: 36 of 36.
 - Switch 2, through a relay that ends every connection every 4 s: a folder with a file of 229 MiB came down in 35 s over 8 breaks (program) and in 31 s over 7 (plugin), the same each time. Closed in the middle and started again, only the rest came.
 - Switch 2, the whole card with a break every 12 s: complete after 79 breaks in 16 minutes; at once again without breaks, nothing had changed.

@@ -251,6 +251,49 @@ async fn a_save_that_stayed_the_same_goes_on() {
     assert!(here == tree(&b.dir.join("sd/.ns2-saves/0000000000000007")));
 }
 
+/// With a number in it: after so many downloads, one that ended well looks as if the connection broke at its very end.
+pub(crate) const LOSE_THE_END: &str = "lose-the-end";
+pub(crate) fn the_end_gets_lost(state: &Path) -> bool {
+    let file = state.join(LOSE_THE_END);
+    let Some(n) = std::fs::read_to_string(&file).ok().and_then(|n| n.parse::<u32>().ok()) else { return false };
+    if n > 0 {
+        std::fs::write(file, (n - 1).to_string()).unwrap();
+        return false;
+    }
+    std::fs::remove_file(file).unwrap();
+    true
+}
+
+/// The connection breaks when everything has arrived and is in its place, and only the last word is missing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_that_is_complete_is_not_made_again() {
+    const BIG: usize = 12 << 20;
+    // The save comes first, then the file, then the folder.
+    for (which, breaks_later) in [(0, false), (1, false), (2, false), (0, true), (1, true), (2, true)] {
+        let b = Bench::new(&format!("very-end-{which}-{breaks_later}")).await;
+        b.save(7, "Anna", 1, b"level 1");
+        b.put(".ns2-saves/0000000000000007/big", &noise(BIG, 3));
+        b.put("lone.bin", &noise(BIG, 4));
+        b.put("switch/app/a.bin", &noise(BIG, 5));
+        let lost = b.client.state.join(LOSE_THE_END);
+        std::fs::write(&lost, which.to_string()).unwrap();
+        if breaks_later {
+            // It has to get on also when the connection goes on breaking.
+            b.console.speed.store(40 << 20, SeqCst);
+            b.console.cut_after.store(16 << 20, SeqCst);
+            b.console.cut_again.store(16 << 20, SeqCst);
+        }
+        let one = b.run().await;
+        let (sent, cuts) = (b.sent() >> 20, b.console.cuts.load(SeqCst));
+        assert!(!lost.exists(), "it was not lost");
+        assert!(one.problems.is_empty(), "{:?}", one.problems);
+        assert!(tree(&b.at(&one.made, "setup/switch")) == tree(&b.dir.join("sd/switch")), "{which}");
+        assert!(std::fs::read(b.at(&one.made, "setup/lone.bin")).unwrap() == noise(BIG, 4), "{which}");
+        assert!(tree(&b.at(&one.made, &format!("saves/Anna/{KART}"))) == tree(&b.dir.join("sd/.ns2-saves/0000000000000007")), "{which}");
+        assert!(sent < 40 + cuts * 14, "{which}: {sent} MiB for 36 over {cuts} breaks: it was sent again although it was there");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn waits_until_a_stopped_one_has_written_its_last_file() {
     let b = Bench::new("still-writing").await;

@@ -21,7 +21,7 @@ use ava1::wire::Message;
 
 use crate::client::{call, read, reason, show, CallError, Client, Skipped, AWAY};
 use crate::ns2_gen::{self, CardList, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
-use crate::transfer::{in_use, open_download};
+use crate::transfer::{cancel, in_use, open_download};
 use crate::versions::{self, changes, intact, left_out, link, place, protect, remove, Change, Entry, Item, Unread, Version, RECORD, UNFINISHED};
 use crate::{names, Res};
 
@@ -289,32 +289,53 @@ impl Run<'_> {
         let not_sent = || have.iter().chain(&left).filter_map(|i| m.entry(*i));
         self.skipped.files.store(not_sent().count() as u64, Relaxed);
         self.skipped.bytes.store(not_sent().map(|e| e.size).sum(), Relaxed);
-        remove(dest)?; // only ever a leftover: an item in the record was moved aside
-        if let Some(p) = dest.parent() {
-            std::fs::create_dir_all(p)?;
-        }
         let jobs_dir = self.work.join(".jobs");
-        std::fs::create_dir_all(&jobs_dir)?;
-        let job_dir = job_dir(&jobs_dir, &id);
-        if save && (commit.is_none() || !job_dir.exists()) {
-            // What an interrupted run left may be from before the game saved again.
-            remove(&job_dir)?;
-            remove(&part(dest))?;
-        }
-        let mut need = resumed(&job_dir, &part(dest), single, &m);
-        need.done.extend(have.iter().chain(&left).chain(&open));
-        // Without the pack log a file is on the disk before the journal says so, as `resumed` needs it.
-        let sink = Arc::new(Skipping(LocalSink::new(dest.into(), single).with_log(false, PackOpts::default())));
-        let o = RecvOptions {
-            credit,
-            flags,
-            jobs_dir,
-            ordered: false,
-            progress: self.progress.clone(),
-            cancel: Arc::default(),
-            progress_deadline: None,
+        let (job_dir, coming) = (job_dir(&jobs_dir, &id), part(dest));
+        // The connection can break when everything has arrived and is in its place, and only the end of the job is
+        // missing. Then there is nothing to download any more.
+        let skipped = |i: &u32| have.contains(i) || left.contains(i) || open.contains(i);
+        let complete = dest.exists() && !coming.exists() && !(save && commit.is_none()) && {
+            let there = resumed(&job_dir, dest, single, &m).done;
+            let mut files = m.entries.iter().enumerate().filter(|(_, e)| e.kind == gen::ENTRY_FILE).map(|(i, _)| i as u32);
+            job_dir.exists() && files.all(|i| there.contains(&i) || skipped(&i))
         };
-        let ended = download_run(&mut job, m.clone(), Some(need), sink, o).await;
+        let ended = if complete {
+            cancel(job).await;
+            Ok(())
+        } else {
+            remove(dest)?; // only ever a leftover: an item in the record was moved aside
+            if let Some(p) = dest.parent() {
+                std::fs::create_dir_all(p)?;
+            }
+            std::fs::create_dir_all(&jobs_dir)?;
+            if save && (commit.is_none() || !job_dir.exists()) {
+                // What an interrupted run left may be from before the game saved again.
+                remove(&coming)?;
+            }
+            if !coming.exists() {
+                // Notes about files that are not there: with them, these would begin anew after every break.
+                remove(&job_dir)?;
+            }
+            let mut need = resumed(&job_dir, &coming, single, &m);
+            need.done.extend(have.iter().chain(&left).chain(&open));
+            // Without the pack log a file is on the disk before the journal says so, as `resumed` needs it.
+            let sink = Arc::new(Skipping(LocalSink::new(dest.into(), single).with_log(false, PackOpts::default())));
+            let o = RecvOptions {
+                credit,
+                flags,
+                jobs_dir,
+                ordered: false,
+                progress: self.progress.clone(),
+                cancel: Arc::default(),
+                progress_deadline: None,
+            };
+            download_run(&mut job, m.clone(), Some(need), sink, o).await.map(|_| ())
+        };
+        #[cfg(test)]
+        let ended = match tests::the_end_gets_lost(&self.client.state) {
+            true if ended.is_ok() => Err(SendError::Disconnected("the last word got lost".into())),
+            _ => ended,
+        };
         quiet(self.work.join(".jobs")).await;
         ended?;
         remove(&job_dir)?;

@@ -55,7 +55,7 @@ async fn opens(s: &Session, path: &str) -> Result<bool, SendError> {
         Err(e) => Err(e),
     }
 }
-async fn cancel(job: JobLink) {
+pub(crate) async fn cancel(job: JobLink) {
     let _ = job.control.send(&gen::JobCancel { job_id: job.job_id, reason: gen::ERR_CANCELLED }).await;
 }
 
@@ -185,7 +185,12 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
                 cancel: Arc::default(),
                 progress_deadline: None,
             };
-            Ok(recv::download_run(&mut job, m, None, Arc::new(LocalSink::new(to.clone(), single)), o).await?)
+            let r = recv::download_run(&mut job, m, None, Arc::new(LocalSink::new(to.clone(), single)), o).await?;
+            #[cfg(test)]
+            if crate::backup::tests::the_end_gets_lost(&c.state) {
+                return Err(Stop::Away("the last word got lost".into()));
+            }
+            Ok(r)
         };
         let r = r.await;
         s.close().await;
@@ -397,6 +402,41 @@ mod tests {
         b.put("switch/big.bin", b"new");
         get(&b.client, "/switch/big.bin", &to).await.unwrap();
         assert_eq!(std::fs::read(to.join("big.bin")).unwrap(), b"new");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_download_that_is_complete_is_not_made_again() {
+        let b = Bench::new("get-end").await;
+        let data = big(12);
+        b.put("switch/app/big.bin", &data);
+        b.put("switch/app/small.txt", b"small");
+        let to = b.dir.join("here");
+        let lost = b.client.state.join(crate::backup::tests::LOSE_THE_END);
+        for (what, at) in [("/switch/app", "app/big.bin"), ("/switch/app/big.bin", "big.bin")] {
+            std::fs::write(&lost, "0").unwrap();
+            b.sent();
+            get(&b.client, what, &to).await.unwrap();
+            assert!(!lost.exists() && b.sent() >> 20 < 14, "{what} came twice");
+            assert!(std::fs::read(to.join(at)).unwrap() == data, "{what}");
+
+            // The program is closed at that moment, and somebody deletes the copy: it is made anew.
+            let _ = std::fs::remove_dir_all(&to);
+            std::fs::write(&lost, "0").unwrap();
+            let gone = async {
+                while lost.exists() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            tokio::select! {
+                r = get(&b.client, what, &to) => panic!("too fast: {}", r.is_ok()),
+                () = gone => {}
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            std::fs::remove_dir_all(&to).unwrap();
+            get(&b.client, what, &to).await.unwrap();
+            assert!(std::fs::read(to.join(at)).unwrap() == data, "{what}");
+        }
+        assert_eq!(std::fs::read_dir(b.client.state.join("receive")).unwrap().count(), 0);
     }
 
     #[tokio::test(flavor = "multi_thread")]
