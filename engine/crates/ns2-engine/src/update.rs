@@ -181,11 +181,24 @@ impl Places {
         Ok(r)
     }
 
-    /// The newest release and who told of it. When nobody does, the reason is that of the first one.
+    /// The newest release and who told of it. SourceForge gets its copies later: who chose it still hears of what only
+    /// GitHub has.
     async fn newest(&self, chosen: &str) -> Res<(Release, Place)> {
+        let all = order(chosen);
+        if all[0] != Place::SourceForge {
+            return self.first(&all).await;
+        }
+        match tokio::join!(self.first(&all[..1]), self.first(&all[1..])) {
+            (Ok(s), Ok(g)) => Ok(if newer(&g.0.version, &s.0.version) { g } else { s }),
+            (Err(_), Ok(g)) => Ok(g),
+            (s, _) => s,
+        }
+    }
+    /// What the first one says that answers. When nobody does, the reason is that of the first one.
+    async fn first(&self, places: &[Place]) -> Res<(Release, Place)> {
         let c = self.client()?;
         let mut why = None;
-        for place in order(chosen) {
+        for &place in places {
             // The limit is for all of it: a place that sends a byte now and then is no better than a silent one.
             match tokio::time::timeout(self.patience * 2, self.list(&c, place)).await {
                 Ok(Ok(r)) => return Ok((r, place)),
@@ -641,7 +654,7 @@ mod tests {
             assert_eq!(w.asked(), [true, false, false]);
         }
         assert_eq!(who(&w, "sourceforge").await, Ok((NEW.into(), Place::SourceForge)));
-        assert_eq!(w.asked(), [false, false, true]);
+        assert_eq!(w.asked(), [true, false, true]);
 
         w.places.github = silent().await;
         assert_eq!(who(&w, "").await, Ok((NEW.into(), Place::Api)));
@@ -654,6 +667,23 @@ mod tests {
         assert_eq!(who(&w, "").await, Err("GitHub: no answer".into()));
         (w.places.github, w.places.sourceforge) = (there, silent().await); // laid out differently: a 404 is no answer either
         assert_eq!(who(&w, "").await, Err("GitHub: it answered 404 Not Found".into()));
+    }
+
+    #[tokio::test]
+    async fn a_copy_that_is_behind_hides_nothing() {
+        let (file, old) = (b"new".to_vec(), World::new("98.0.0", &[]).await);
+        let mut w = World::new(NEW, &[("console", "a.nro", &file)]).await;
+        w.places.sourceforge = old.places.sourceforge.clone();
+        let (r, place) = w.places.newest("sourceforge").await.unwrap();
+        assert_eq!((&*r.version, place), (NEW, Place::GitHub));
+        // SourceForge does not have its files yet either.
+        let to = a_folder("behind").join("a.nro");
+        w.places.fetch(&r, &r.files["console"], "sourceforge", &to, |_| {}).await.unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), file);
+        std::fs::remove_dir_all(to.parent().unwrap()).unwrap();
+        // The other way round, and with GitHub out of reach, SourceForge's word counts.
+        (w.places.github, w.places.api) = ("http://127.0.0.1:1".into(), "http://127.0.0.1:1".into());
+        assert_eq!(w.places.newest("sourceforge").await.unwrap().0.version, "98.0.0");
     }
 
     #[tokio::test]
