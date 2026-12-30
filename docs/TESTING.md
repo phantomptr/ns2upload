@@ -199,16 +199,22 @@ Emutron found this in 0.0.4 on a very busy computer: an upload is stopped, its e
 - Switch 2, plugin: that case four times, the folder deleted over FTP about 10 ms after the upload was cut off. The other folder is refused every time within 3 s, with what to do; the first upload then goes on where it was and comes back the same. The fault itself was never seen on a console, so this shows that the new build is right there, not that the old one was wrong.
 - Switch 2, the program and the plugin, each: a new folder with big files, cut off in the middle and sent on, nothing twice, comes back the same; `tools/cut_off.py` 14 rounds. The program: a full backup, and at once again: nothing changed. Console program `c6b9dd6d…`; Background was switched off again.
 
-### 0.0.6, a connection that keeps breaking, with AVA1 1.0.34 — 2026-12-30
+### 0.0.6, a connection that keeps breaking, with AVA1 1.0.35 — 2026-12-30
 
-Emutron found it: with a break every 4 s, a backup in 0.0.5 stayed at 36 MB of a file of 240 MB, and a download ended at the first break. AVA1 1.0.34 no longer reads everything again after each break. Ours: a download has a fixed id and goes on, by itself or when it is started again; and a save goes on when its commit number, asked for again after opening it, is still the same. Before, each save began anew after a break, so one that takes longer than the connection lasts never ended.
+Emutron found it: with a break every 4 s, a backup in 0.0.5 stayed at 36 MB of a file of 240 MB, and a download ended at the first break. Fixed in AVA1: it no longer reads everything again after each break (1.0.34); a folder's list and its small files get through too (1.0.35). Ours: a download has a fixed id and goes on, by itself or when it is started again; and a save goes on when its commit number, asked for again after opening it, is still the same. Before, each save began anew after a break, so one that takes longer than the connection lasts never ended.
 
-- Emutron found one more before the release: when the connection broke just as everything had arrived, the finished copy was thrown away and every later break began it from zero. Such a copy is kept now, and only the end of the job is made up for. A new test loses the last word on purpose, for a save, a file and a folder.
-- PC tests: all pass, with new ones for a network that breaks all its connections every 16 MB, for a download that is started again, and for a save that stayed the same. The one for a save that changed in between is as before. Pretend Switch: 36 of 36.
-- Switch 2, through a relay that ends every connection every 4 s: a folder with a file of 229 MiB came down in 35 s over 8 breaks (program) and in 31 s over 7 (plugin), the same each time. Closed in the middle and started again, only the rest came.
-- Switch 2, the whole card with a break every 12 s: complete after 79 breaks in 16 minutes; at once again without breaks, nothing had changed.
-- `tools/cut_off.py` 14 rounds, program and plugin. Console program `d0c4cd20…`; Background was switched off again.
-- What is left: the console needs about a second to list 1000 files, and begins anew after a break. With a break every 4 s, a folder with many thousands of files never gets started.
+Two faults that never got into a release:
+
+- An early 1.0.35 kept a folder's list for a minute, and a file added right after a download was missing from the next one. Found on the Switch 2.
+- When the connection broke just as everything had arrived, the finished copy was thrown away, and every later break began it from zero. Found by Emutron. Such a copy is kept now. A test loses the last word on purpose, for a save, a file and a folder.
+
+Results:
+
+- PC tests: all pass, with new ones for a network that breaks all its connections every 16 MB, for a download that is started again, and for a save that stayed the same. The one for a save that changed in between is as before. Emutron: 46 of 46.
+- Switch 2, through a relay that ends every connection every 4 s, the whole card: complete after 137 breaks in 9 minutes; at once again without breaks, nothing had changed.
+- Switch 2, program and plugin, each: 3000 tiny files with a break every 4 s (about 10 s) and every 2 s (about 15 s); a file added, and one changed, right after a backup are in the next one; `tools/cut_off.py` 14 rounds.
+- Switch 2, with 1.0.34 or a 1.0.35 before the last: files of 114 and 229 MiB with a break every 4 s, the same each time; a download closed in the middle and started again, only the rest came; closing the program while it lists a big folder.
+- Console program `bfe44f7b…`; Background was switched off again.
 
 ### Updates — 2026-12-29
 
