@@ -6,6 +6,7 @@ mod guard;
 mod mcp;
 #[cfg(test)]
 mod tests;
+mod update;
 mod web;
 mod zip;
 
@@ -25,7 +26,8 @@ Opens NS2Upload's page in your browser. It backs up the console by itself each t
   --lan         other devices in your network, like a phone, can open it too, with the link it prints
   --no-open     does not open the browser
   --background  as it starts with the computer: no browser and no window. Quit in the page's settings ends it
-  --state       where the settings and this computer's key are (~/.ns2upload)";
+  --state       where the settings and this computer's key are (~/.ns2upload)
+  --version     says which version this is, and nothing else";
 
 /// This computer's address in the home network. Nothing is sent: connecting a UDP socket only picks a route.
 fn lan_address() -> Option<IpAddr> {
@@ -46,7 +48,8 @@ fn running(port: u16) -> bool {
     ask().is_ok_and(|a: Vec<u8>| a.windows(9).any(|w| w == b"NS2Upload"))
 }
 
-async fn run() -> Res<()> {
+/// Ok: whether the program was replaced, and the new one is to start; and where it is.
+async fn run() -> Res<Option<PathBuf>> {
     let mut args = std::env::args().skip(1);
     let (mut state, mut port, mut lan, mut open, mut window) = (None, PORT, false, true, true);
     while let Some(a) = args.next() {
@@ -56,6 +59,10 @@ async fn run() -> Res<()> {
             "--lan" => lan = true,
             "--no-open" => open = false,
             "--background" => (open, window) = (false, false),
+            "--version" => {
+                println!("ns2upload {}", update::VERSION);
+                return Ok(None);
+            }
             _ => return Err(USAGE.into()),
         }
     }
@@ -75,15 +82,27 @@ async fn run() -> Res<()> {
         Some(s) => s,
         None => std::env::home_dir().ok_or("no home folder: use --state")?.join(".ns2upload"),
     };
+    // After an update the page is open already.
+    let again = std::env::var_os(update::AGAIN).is_some();
+    open &= !again;
     // The port before the state: a second NS2Upload must not touch what the first one is working with.
     let ip = if lan { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
-    let listener = match tokio::net::TcpListener::bind(SocketAddr::from((ip, port))).await {
+    let mut bound = tokio::net::TcpListener::bind(SocketAddr::from((ip, port))).await;
+    for _ in 0..40 {
+        if !again || bound.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        bound = tokio::net::TcpListener::bind(SocketAddr::from((ip, port))).await;
+    }
+    let listener = match bound {
         Ok(l) => l,
         // Started again with a double click: show the first one's page.
         Err(e) if e.kind() == ErrorKind::AddrInUse && open && !lan && running(port) => {
             let here = format!("http://localhost:{port}/");
             println!("NS2Upload is running already: {here}");
-            return Ok(open::that_detached(&here)?);
+            open::that_detached(&here)?;
+            return Ok(None);
         }
         Err(e) => return Err(format!("port {port}: {e}. Is NS2Upload running already? Else choose another with --port").into()),
     };
@@ -107,17 +126,19 @@ async fn run() -> Res<()> {
         let _ = open::that_detached(&here);
     }
     tokio::spawn(app::watch(app.clone()));
+    tokio::spawn(update::watch(app.clone()));
     tokio::select! {
-        r = axum::serve(listener, web::router(app.clone())) => Ok(r?),
-        _ = tokio::signal::ctrl_c() => Ok(()),
+        r = axum::serve(listener, web::router(app.clone())) => r?,
+        _ = tokio::signal::ctrl_c() => return Ok(None),
         // The page is still to hear that it worked.
-        () = async { app.quit.notified().await; tokio::time::sleep(Duration::from_millis(300)).await } => Ok(()),
+        () = async { app.quit.notified().await; tokio::time::sleep(Duration::from_millis(300)).await } => {}
     }
+    Ok(app.again.load(std::sync::atomic::Ordering::Relaxed).then(|| app.program.clone()))
 }
 
 #[tokio::main]
 async fn main() {
-    if let Err(e) = run().await {
+    if let Err(e) = run().await.and_then(|new| new.map_or(Ok(()), |p| update::start_again(&p))) {
         eprintln!("{e}");
         // Started with a double click, the window would be gone before anybody could read it.
         if cfg!(windows) && std::io::stdin().is_terminal() {

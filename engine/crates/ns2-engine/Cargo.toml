@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 ns2-core.path = "../ns2-core"
-tokio.workspace = true
+tokio = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
@@ -19,6 +19,16 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 open = "5"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+ring = "0.17"
+base64 = "0.22"
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[features]
+# For tools/try_update.sh: other places and another key, from the environment. Never in a release.
+try-update = []
 
 [dev-dependencies]
 ns2-core = { path = "../ns2-core", features = ["stand-in"] }

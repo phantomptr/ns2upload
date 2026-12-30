@@ -90,6 +90,8 @@ jobs:
           # Without HOME, which Windows' own terminals do not have.
           said=$(env -u HOME "out/$NAME/ns2$EXE" 2>&1 || true) # it ends with an error when it is not told what to do
           [[ $said == *"usage: ns2"* ]]
+      - name: It updates itself
+        run: tools/try_update.sh
       - name: It starts with the computer
         if: runner.os != 'Linux' # these have no desktop to log in to
         run: tools/try_autostart.sh "out/$NAME/ns2upload$EXE"
@@ -116,11 +118,16 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    # Has the key that signs latest.json, and only for tags.
+    environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: release, path: release }
+      - env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: tools/sign_update.sh release/latest.json
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

@@ -26,9 +26,10 @@ make gen                             # after a change to schema/ns2.toml, the he
 - After a crash: hold R while starting a game and choose Start Software, never the update.
 - After a crash of the helper: `/config/ns2upload/crash.txt` has addresses; take 0x8000000 off each and give them to `make where AT="0x1af00 ..."` with the same build. When closing is stuck for 20 s it logs where every thread stands, in the same form, and ends the program.
 - `tools/cut_off.py` cuts the client off again and again; do it, then close with +, after every change to threads or saves.
-- The console-testbed (a repository that is not public yet) runs the helper's source on a pretend Switch 2: power cuts before every change of the card, a full or missing card, sleep, a lost network, threads put aside at the wrong moment. Run it after every change to files, restoring or threads (needs `cargo build --release` in `engine/`; about 25 s; no console):
-  `./testbed test --switch-card --ns2-source ../ns2upload --ns2 ../ns2upload/engine/target/release/ns2 --ns2upload ../ns2upload/engine/target/release/ns2upload`
+- Emutron (a repository that is not public yet) runs the helper's source on a pretend Switch 2: power cuts before every change of the card, a full or missing card, sleep, a lost network, threads put aside at the wrong moment. Run it after every change to files, restoring or threads (needs `cargo build --release` in `engine/`; about 25 s; no console):
+  `./emutron test --switch-card --ns2-source ../ns2upload --ns2 ../ns2upload/engine/target/release/ns2 --ns2upload ../ns2upload/engine/target/release/ns2upload`
   It tests the logic, not the console's own program, and says which of its rules are guesses.
+- `tools/try_update.sh` builds the program with an old and a new number and lets it update itself, also with a silent GitHub. Run it after every change to `update.rs`, `main.rs` or the packaging. The real places: `cargo test -p ns2-engine -- --ignored real_places`.
 - Helper: TCP 9140. The probes answer on 9141.
 - The plugin (`helper/plugin`) is built into the program. To try a change: `make send`, − until Background is on, then +. Its log is the program's. `ns2 <address> info` says which of the two answers, and which game is open. After a change to either, run `tools/cut_off.py` against both.
 - `make send-probe PROBE=ns2plug` shows what a plugin gets on a console, and takes its test plugin away again.
@@ -54,7 +55,7 @@ The version is in `engine/Cargo.toml` and `helper/source/node.h`, its notes in `
 
 1. Try it: `gh workflow run release.yml --ref <branch>` builds, tests and packs everything for every system. The files are with the run, under "release".
 2. Try the console's program from there on a console, and the pretend Switch (above).
-3. Push the tag `v<version>`. The same run then makes a **draft** release. Nobody else sees it until somebody publishes it on GitHub.
+3. Push the tag `v<version>`. The same run then signs `latest.json` and makes a **draft** release. Nobody else sees it until somebody publishes it on GitHub.
 4. Look at the draft, then publish it: `gh release edit v<version> --draft=false --latest`. It must be the "Latest" release, not a pre-release: the download links use that.
 
 `tools/notices.py` writes the licenses of everything inside into the downloads, and fails when a new Rust package has a license nobody has looked at. The console's program comes out the same to the last byte wherever it is built.

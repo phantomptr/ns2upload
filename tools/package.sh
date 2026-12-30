@@ -50,6 +50,17 @@ tar -Af "$work/src.tar" "$work/ava1.tar"
 tar -Af "$work/src.tar" "$work/kaihen.tar"
 gzip -9nc "$work/src.tar" > "$out/$src.tar.gz"
 
+# What NS2Upload reads to find a new version (engine/crates/ns2-engine/src/update.rs). It counts only with a signature
+# beside it, tools/sign_update.sh: nothing may change it after that.
+entry() { printf '"%s":{"name":"%s","sha256":"%s","size":%s}' "$1" "$2" "$(sha256sum "$out/$2" | cut -d' ' -f1)" "$(stat -c %s "$out/$2")"; }
+{
+	printf '{"version":"%s","files":{' "$version"
+	for system in linux-x64 linux-arm64; do entry $system "NS2Upload-$version-$system.tar.gz"; printf ,; done
+	for system in macos windows-x64; do entry $system "NS2Upload-$version-$system.zip"; printf ,; done
+	entry console ns2upload.nro
+	printf '}}\n'
+} > "$out/latest.json"
+
 (cd "$out" && sha256sum -- * > "$work/SHA256SUMS.txt")
 mv "$work/SHA256SUMS.txt" "$out/"
 ls -l "$out"

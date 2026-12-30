@@ -118,6 +118,16 @@ kaiHEN's plugin guide is `third_party/kaihen/libkaihen/PLUGINS.md`. A plugin nee
 
 Automatic backups end with the engine, so it can start at the login (`autostart.rs`): an entry in the desktop's autostart folder on Linux, a launch agent on macOS, a `Run` value of the user in the Windows registry. It has the program with `--background` and the options it was started with; no window (`FreeConsole` on Windows), so the page has a button that quits. When the program was moved, its next start corrects the entry, but only for the state folder that made it. Where nobody logs in to a screen (a server, Docker) the page does not offer it. `tools/try_autostart.sh` starts the entry as each system would.
 
+### Updates of NS2Upload itself
+
+`update.rs`, after PS5Upload's. Once a day, unless it is switched off, the engine reads `latest.json`: the newest version and name, size and SHA-256 of its files.
+
+- **Where from:** github.com, then api.github.com (which gets through in some networks where the other does not), then SourceForge, where every release is copied to within the hour. The next one is asked when one does not answer, has something that is not ours, or in a download stays under 20 KB a second for a minute. The setting only changes who is first. Who chose SourceForge still hears of a version that only GitHub has yet.
+- **What is believed:** `latest.json` only with our Ed25519 signature beside it (`latest.json.sig`), from GitHub too. The files' addresses are not in the list; they are made from the version and the name. An old list, played back by somebody, only says that there is nothing new.
+- **The computer:** the new programs are unpacked beside the old ones and must first say their version there. Then it waits for the running job, exchanges the files by renaming, and starts the new one with the same options; on Linux and macOS in the same process, so a service manager notices nothing. If any of it fails, the old ones stay.
+- **The console:** its program is offered from the page when it is older than the engine, and sent over the ordinary way, to wherever `ns2upload.nro` is under `/switch`.
+- **The key** is in the repository's environment `release`, which only tags can use, and with the owner. Without it a release fails instead of going out as one that nobody can update to. A new key goes into `KEYS` one version before it is used.
+
 ### When the engine backs up by itself
 
 With the program: each time it is opened. With the plugin the console is always there, so (`due` in `app.rs`): when a game was closed, because it has saved then and nobody is playing; when the console comes back after more than 10 minutes without a backup; every 6 hours; and with a game left open, once a day. That game's own save is refused by the console until it is closed; the backup then keeps the copy before and says so.

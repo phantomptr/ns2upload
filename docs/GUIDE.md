@@ -74,7 +74,17 @@ Start `ns2upload --lan` on the computer. It prints a link, and the settings show
 
 Backups are not encrypted. They hold your saves, and can hold your console's keys and passwords of other homebrew. Don't share the folder.
 
-NS2Upload talks only to your console. It sends nothing to the internet.
+Nothing about you, your console or your saves goes to the internet. The only thing NS2Upload asks for there is its own newest version (see below), and like every website, the one it asks sees your internet address. You can switch that off.
+
+## Update NS2Upload
+
+Once a day NS2Upload looks for a new version. When there is one, the page says so: press **Update**. It downloads it, checks it, waits until nothing is being copied, and starts again. Your backups and settings stay.
+
+Then the page offers to update the console too: open NS2Upload there and press **Update it on the console**. Afterwards close it there with **+** and open it again.
+
+In the settings you can switch off **Look for new versions**, press **Look now**, and choose where updates come from. **Automatic** asks GitHub first, and SourceForge when GitHub does not answer. Every update is checked against our signature, wherever it comes from.
+
+Versions before 0.0.5 cannot do this yet. Download the new one yourself once: from [GitHub](https://github.com/phantomptr/ns2upload/releases/latest) or [SourceForge](https://sourceforge.net/projects/phantomptr/files/NS2Upload/). In Docker, build the image again.
 
 ## If something is wrong
 
@@ -82,6 +92,7 @@ NS2Upload talks only to your console. It sends nothing to the internet.
 |---|---|
 | "The console is not there" | Open NS2Upload on the console. If it stays away, press **Look for it** in the settings, or compare the address there with the one on the TV. Both must be in the same network. |
 | "The folder with your backups is not there" | Connect the drive it is on, or choose another folder in the settings. |
+| "NS2Upload cannot change its own folder" | It is in a folder you may not write to. Move it to one of your own, or download the new version yourself. |
 | The code is refused | The TV shows a new one after each try. Type that one. |
 | "in use: close the game first" | Close the game, not just HOME. |
 | "Background" is off again | It ended badly twice in a row right after its start, so it switched itself off. Switch it on again; if that repeats, leave it off. |

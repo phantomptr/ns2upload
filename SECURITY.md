@@ -28,7 +28,8 @@ Not sure? Take the private one.
 - **The console** (TCP 9140) serves only devices that were paired with the code on the TV. Everything after that is encrypted and authenticated by AVA1.
 - **Putting something back** needs a button pressed on the console.
 - **`ns2upload`** answers only the computer it runs on, and only its own page. With `--lan`, everybody needs the key from its link.
-- **Nothing** is sent to the internet.
+- **Nothing about you** is sent to the internet. NS2Upload asks GitHub, or SourceForge when GitHub does not answer, for its own newest version, and downloads it when you say so. That can be switched off.
+- **An update** is installed only with our signature on its list of files and the right SHA-256 for each file, wherever it comes from.
 
 A way around any of these is in scope, and so are the parsers for what comes over the network, and how releases are built.
 

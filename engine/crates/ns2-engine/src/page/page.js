@@ -63,7 +63,7 @@ function showNow() {
     $('job-bar').value = upload.of ? upload.bytes / upload.of : 1;
     $('stop').hidden = false;
   } else if (j.running) {
-    const doing = { backup: 'Backing up', restore: `Putting back ${j.about}`, send: `Sending ${j.about}`, get: `Copying ${j.about}` }[j.kind];
+    const doing = { backup: 'Backing up', restore: `Putting back ${j.about}`, send: `Sending ${j.about}`, get: `Copying ${j.about}`, console: 'Updating NS2Upload on the console', update: 'Starting the new version' }[j.kind];
     $('job-line').textContent = j.button ? 'Press X on the console' : doing;
     const bar = $('job-bar');
     bar.hidden = !!j.button;
@@ -71,7 +71,7 @@ function showNow() {
     $('job-more').textContent = j.button
       ? `${count(j.button.written, 'file', 'files')} to write, ${j.button.deleted} to delete. B on the console stops it.`
       : j.total ? `${size(j.bytes)} of ${size(j.total)}, ${size(j.per_second)} a second` : j.line;
-    $('stop').hidden = j.kind === 'restore';
+    $('stop').hidden = j.kind === 'restore' || j.kind === 'update';
   }
   if (trouble && trouble.job !== j.id) trouble = undefined;
   const ended = !j.running && !upload && (trouble?.text || j.error || j.result);
@@ -83,9 +83,31 @@ function showNow() {
     if (j.file) el('a', { href: `/api/ready?job=${j.id}`, download: j.file }).click();
   }
   if ($('ask').open) canPutBack();
+  showUpdate();
   $('phone').hidden = !state.phone;
   $('found').hidden = c.state !== 'unset';
   if (c.state === 'unset') seek();
+}
+
+// ---- new versions of NS2Upload
+
+function showUpdate() {
+  const { update: u, job: j, console: c } = state;
+  const text = u.doing || u.error || (u.newest && `NS2Upload ${u.newest} is out. You have ${state.engine}.`);
+  // Not being able to ask matters only to somebody who asked, in the settings.
+  $('update').hidden = !u.doing && !u.newest;
+  $('update-line').textContent = u.doing === 'Downloading' ? `Downloading NS2Upload ${u.newest}` : text || '';
+  $('update-line').classList.toggle('error', !u.doing && !!u.error);
+  $('update-bar').hidden = u.doing !== 'Downloading';
+  if (u.total) $('update-bar').value = u.bytes / u.total; else $('update-bar').removeAttribute('value');
+  $('update-go').hidden = !!u.doing;
+  $('update-go').textContent = u.error ? 'Try again' : 'Update';
+  $('update-more').hidden = !!u.doing;
+  $('update-more').href = u.from === 'SourceForge' ? `https://sourceforge.net/projects/phantomptr/files/NS2Upload/${u.newest}/` : `https://github.com/phantomptr/ns2upload/releases/tag/v${u.newest}`;
+  $('update-more').textContent = u.error || u.from === 'SourceForge' ? 'Download it yourself' : 'What is new';
+  // Sent, and only still to be opened again there: the job's last line says so.
+  $('behind').hidden = !state.console_behind || !!u.newest || !!upload || (j.kind === 'console' && (j.running || !j.error));
+  $('behind-line').textContent = `NS2Upload on the console is ${c.helper}, here it is ${state.engine}. They belong together.`;
 }
 
 // Looks through the home network for as long as somebody waits here for the first console.
@@ -109,13 +131,16 @@ async function seek() {
 
 async function look() {
   try {
+    const before = state?.engine;
     state = await call('/api/state');
+    if (before && before !== state.engine) return location.reload(); // it was updated: so is this page
     showNow();
     const job = `${state.job.id} ${state.job.running} ${state.settings.folder}`;
     if (job !== seenJob && await loadVersions()) seenJob = job;
   } catch (e) {
-    $('console').textContent = 'NS2Upload is not running';
-    $('console-more').textContent = 'Start it again on your computer, then this page goes on by itself.';
+    const again = state?.update.doing; // it only starts again
+    $('console').textContent = again ? 'One moment' : 'NS2Upload is not running';
+    $('console-more').textContent = again ? 'The new version is starting.' : 'Start it again on your computer, then this page goes on by itself.';
     $('acts').hidden = $('job').hidden = true;
   }
   setTimeout(look, document.hidden ? 5000 : 1000);
@@ -323,8 +348,11 @@ function openSettings() {
   $('set-auto').checked = s.auto;
   $('autostart').hidden = autostart === null;
   $('set-autostart').checked = !!autostart;
+  $('set-updates').checked = !s.no_updates;
+  $('set-from').value = s.update_from;
+  $('look-more').textContent = `This is ${state.engine}.`;
   dialog($('settings'), 'save', async () => {
-    await call('/api/settings', { console: $('set-console').value, folder: $('set-folder').value, auto: $('set-auto').checked });
+    await call('/api/settings', { console: $('set-console').value, folder: $('set-folder').value, auto: $('set-auto').checked, no_updates: !$('set-updates').checked, update_from: $('set-from').value });
     if (autostart !== null && $('set-autostart').checked !== autostart) await call('/api/autostart', { on: $('set-autostart').checked });
   });
 }
@@ -344,6 +372,22 @@ $('find').onclick = async () => {
   } catch (e) { more.textContent = e.message; }
   $('find').disabled = false;
 };
+$('look').onclick = async () => {
+  const more = $('look-more');
+  $('look').disabled = true;
+  more.textContent = 'Looking';
+  try {
+    // Who to ask is chosen right above, and may not be saved yet.
+    await call('/api/settings', { ...state.settings, update_from: $('set-from').value });
+    await call('/api/update/look', {});
+    state = await call('/api/state');
+    const { newest, from } = state.update;
+    more.textContent = newest ? `NS2Upload ${newest} is out, says ${from}. Close the settings to install it.` : `${from} says: ${state.engine} is the newest.`;
+  } catch (e) { more.textContent = `Could not look. ${e.message}`; }
+  $('look').disabled = false;
+};
+$('update-go').onclick = () => call('/api/update', {}).catch(failed);
+$('behind-go').onclick = () => call('/api/update/console', {}).catch(failed);
 $('quit').onclick = async () => {
   try { await call('/api/quit', {}); $('settings').close(); } catch (e) { $('settings').querySelector('.error').textContent = e.message; }
 };
