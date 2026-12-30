@@ -199,6 +199,23 @@ Emutron found this in 0.0.4 on a very busy computer: an upload is stopped, its e
 - Switch 2, plugin: that case four times, the folder deleted over FTP about 10 ms after the upload was cut off. The other folder is refused every time within 3 s, with what to do; the first upload then goes on where it was and comes back the same. The fault itself was never seen on a console, so this shows that the new build is right there, not that the old one was wrong.
 - Switch 2, the program and the plugin, each: a new folder with big files, cut off in the middle and sent on, nothing twice, comes back the same; `tools/cut_off.py` 14 rounds. The program: a full backup, and at once again: nothing changed. Console program `c6b9dd6d…`; Background was switched off again.
 
+### 0.0.6, a connection that keeps breaking, with AVA1 1.0.35 — 2026-12-30
+
+Emutron found it: with a break every 4 s, a backup in 0.0.5 stayed at 36 MB of a file of 240 MB, and a download ended at the first break. Fixed in AVA1: it no longer reads everything again after each break (1.0.34); a folder's list and its small files get through too (1.0.35). Ours: a download has a fixed id and goes on, by itself or when it is started again; and a save goes on when its commit number, asked for again after opening it, is still the same. Before, each save began anew after a break, so one that takes longer than the connection lasts never ended.
+
+Two faults that never got into a release:
+
+- An early 1.0.35 kept a folder's list for a minute, and a file added right after a download was missing from the next one. Found on the Switch 2.
+- When the connection broke just as everything had arrived, the finished copy was thrown away, and every later break began it from zero. Found by Emutron. Such a copy is kept now. A test loses the last word on purpose, for a save, a file and a folder. The same goes for a break between copying a save and closing it, which only cost time.
+
+Results:
+
+- PC tests: all pass, with new ones for a network that breaks all its connections every 16 MB, for a download that is started again, and for a save that stayed the same. The one for a save that changed in between is as before. Emutron: 46 of 46.
+- Switch 2, through a relay that ends every connection every 4 s, the whole card: complete after 137 breaks in 9 minutes; at once again without breaks, nothing had changed.
+- Switch 2, program and plugin, each: 3000 tiny files with a break every 4 s (about 10 s) and every 2 s (about 15 s); a file added, and one changed, right after a backup are in the next one; `tools/cut_off.py` 14 rounds.
+- Switch 2, with 1.0.34 or a 1.0.35 before the last: files of 114 and 229 MiB with a break every 4 s, the same each time; a download closed in the middle and started again, only the rest came; closing the program while it lists a big folder.
+- Console program `bfe44f7b…`; Background was switched off again.
+
 ### Updates — 2026-12-29
 
 - PC tests: the order of the places, a silent and a refused connection, lists with a wrong or no signature, files that are too short, too long or another one, a new program that does not start here, a second click, an update while a job runs.
@@ -206,7 +223,7 @@ Emutron found this in 0.0.4 on a very busy computer: an upload is stopped, its e
 - The real places, each asked for the file of 0.0.4: all three give the right one (GitHub 0.4 s, its other address 0.6 s, SourceForge 6 s).
 - The page in Chromium, also 400 px wide: "Look now", the notice, "Update", and the page comes back with the new version.
 - Switch 2, from the page: 0.0.4 over 0.0.5 while the program was open there, then 0.0.5 over 0.0.4 through the plugin. Each time the other version ran after opening it again, and it brought its plugin up to date. hbmenu may show the old number until it is opened again. Background was switched off again.
-- Not tried: an update from one real release to the next, because 0.0.5 is the first that can.
+- After the release: a program that says it is 0.0.4 became the published 0.0.5 in 3 to 6 s: normally, without github.com, without GitHub at all (from SourceForge), and with SourceForge chosen.
 
 ### 0.0.3, with AVA1 1.0.31 — 2026-12-27
 

@@ -136,6 +136,10 @@ Versions made this way make room (`versions::thin`): all of the last week stay, 
 
 **Updates.** The console says its system's version; kaiHEN's is in `/kaihen/system.json`, so in every backup. The first backup after an update of the system is a new version even when no file changed.
 
+### A connection that breaks
+
+Sending, downloading and backing up go on by themselves over a new connection, for as long as something still arrives within two minutes. What is there already is known by the job's id, which is the same for the same files and place. For a save the id also has its commit number: its files have no dates, so only that tells an old piece from a new one.
+
 ### Saves
 
 Read-only first. The helper mounts one save read-only and shows it to AVA1 as the folder `/.ns2-saves/<id>`, so a backup is an ordinary download. The console numbers each time a game saves (its commit number), so a save that did not change is not even opened. Dates inside a save do not exist.
