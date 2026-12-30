@@ -11,13 +11,13 @@ work=$(mktemp -d)
 command -v cygpath > /dev/null && work=$(cygpath -m "$work")
 port=19418 web=19419
 page=http://localhost:$port
-pids=()
-trap 'curl -fs -H "content-type: application/json" -d "{}" "$page/api/quit" > /dev/null 2>&1 || true; sleep 1; kill "${pids[@]}" 2> /dev/null || true; rm -rf "$work"' EXIT
+server=
+trap 'curl -fs -H "content-type: application/json" -d "{}" "$page/api/quit" > /dev/null 2>&1 || true; sleep 1; kill $server 2> /dev/null || true; rm -rf "$work"' EXIT
 exe=
 case $(uname -sm) in
 "Linux x86_64") system=linux-x64 ;;
 "Linux aarch64") system=linux-arm64 ;;
-Darwin*) system=macos ;;
+Darwin*) system=macos; OPENSSL=$(brew --prefix openssl@3)/bin/openssl; export OPENSSL ;; # its own lacks what this needs
 *) system=windows-x64 exe=.exe ;;
 esac
 
@@ -46,8 +46,8 @@ import hashlib, json, pathlib, sys
 f = pathlib.Path(sys.argv[1]); b = f.read_bytes()
 print(json.dumps({"version": "99.0.0", "files": {sys.argv[2]: {"name": f.name, "sha256": hashlib.sha256(b).hexdigest(), "size": len(b)}}}))
 P
-openssl genpkey -algorithm ed25519 -out "$work/key" 2> /dev/null
-NS2UPLOAD_TRY_KEY=$(openssl pkey -in "$work/key" -pubout -outform DER | tail -c 32 | base64)
+"${OPENSSL:-openssl}" genpkey -algorithm ed25519 -out "$work/key" 2> /dev/null
+NS2UPLOAD_TRY_KEY=$("${OPENSSL:-openssl}" pkey -in "$work/key" -pubout -outform DER | tail -c 32 | base64)
 export NS2UPLOAD_TRY_KEY
 UPDATE_SIGNING_KEY=$(cat "$work/key") UPDATE_PUBLIC_KEY=$NS2UPLOAD_TRY_KEY tools/sign_update.sh "$work/latest.json"
 for f in "$file" latest.json latest.json.sig; do
@@ -76,7 +76,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 P
-pids+=($!)
+server=$!
 for _ in $(seq 40); do ! curl -fs http://127.0.0.1:$web/github/releases/latest/download/latest.json > /dev/null || break; sleep 0.25; done
 
 ask() { curl --fail-with-body -sS --max-time 60 "$page/api/$1" "${@:2}"; }
