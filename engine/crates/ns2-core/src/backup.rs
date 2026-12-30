@@ -245,17 +245,21 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// The same id for the same place, so that a download that stopped goes on. Another computer has its own, and so has
+    /// each state of a save: its files have no dates, so nothing else tells an old piece from a new one.
+    fn job(&self, s: &Session, src: &str, commit: Option<u64>) -> [u8; 16] {
+        let (me, console) = (ava1::hex::encode(&self.client.me.public()), ava1::hex::encode(&s.peer_key()));
+        let state = commit.map(|n| format!(" as of {n}")).unwrap_or_default();
+        blake3::hash(format!("backup {me} {console} {src}{state}").as_bytes()).as_bytes()[..16].try_into().unwrap()
+    }
+
     /// Downloads `src` from the console into `dest`, except what `prev` has. `commit`: which state of a save it is.
     async fn fetch(&self, s: &Session, src: &str, kind: Kind, commit: Option<u64>, dest: &Path, prev: &Earlier) -> Result<Got, Stop> {
         let before = self.last_copy(&format!("setup:{src}"));
         let (single, save) = (kind == Kind::File, kind == Kind::Save);
         let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
         let credit = 32 << 20;
-        // The same id for the same place, so that a download that stopped goes on. Another computer has its own, and so
-        // has each state of a save: its files have no dates, so nothing else tells an old piece from a new one.
-        let (me, console) = (ava1::hex::encode(&self.client.me.public()), ava1::hex::encode(&s.peer_key()));
-        let h = blake3::hash(format!("backup {me} {console} {src}{}", commit.map(|n| format!(" as of {n}")).unwrap_or_default()).as_bytes());
-        let id: [u8; 16] = h.as_bytes()[..16].try_into().unwrap();
+        let id = self.job(s, src, commit);
         let (mut job, m) = open_download(s, id, src, flags, credit).await?;
         // Before a byte is written: one name it cannot store must cost this item, not the backup.
         let top = part(dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -338,7 +342,9 @@ impl Run<'_> {
         };
         quiet(self.work.join(".jobs")).await;
         ended?;
-        remove(&job_dir)?;
+        if !save {
+            remove(&job_dir)?; // of a save, once it is closed: until then it may have to be found complete once more
+        }
         let changed = std::mem::take(&mut *self.progress.changed_files.lock().unwrap());
         tokio::task::block_in_place(|| {
             let mut got = Got { files: vec![], left_out: vec![], mixed: vec![], older: vec![], unread: vec![] };
@@ -509,8 +515,15 @@ impl Run<'_> {
                         }
                     }
                     let r = self.fetch(s, &o.root, Kind::Save, item.commit, &dest, &prev).await;
+                    #[cfg(test)]
+                    if r.is_ok() && tests::the_close_gets_lost(&self.client.state) {
+                        return Err(Stop::Away("the close got lost".into()));
+                    }
                     let c: SaveClosed = read(&call(s, ns2_gen::METHOD_SAVE_CLOSE, &body).await?)?;
                     item.too_deep = c.too_deep;
+                    if r.is_ok() {
+                        remove(&job_dir(&self.work.join(".jobs"), &self.job(s, &o.root, item.commit)))?;
+                    }
                     r
                 }
                 Err(e) => Err(e.into()),

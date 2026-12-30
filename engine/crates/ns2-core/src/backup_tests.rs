@@ -253,9 +253,16 @@ async fn a_save_that_stayed_the_same_goes_on() {
 
 /// With a number in it: after so many downloads, one that ended well looks as if the connection broke at its very end.
 pub(crate) const LOSE_THE_END: &str = "lose-the-end";
+/// The same for the call that closes a save after it was copied.
+const LOSE_THE_CLOSE: &str = "lose-the-close";
 pub(crate) fn the_end_gets_lost(state: &Path) -> bool {
-    let file = state.join(LOSE_THE_END);
-    let Some(n) = std::fs::read_to_string(&file).ok().and_then(|n| n.parse::<u32>().ok()) else { return false };
+    is_lost(&state.join(LOSE_THE_END))
+}
+pub(super) fn the_close_gets_lost(state: &Path) -> bool {
+    is_lost(&state.join(LOSE_THE_CLOSE))
+}
+fn is_lost(file: &Path) -> bool {
+    let Some(n) = std::fs::read_to_string(file).ok().and_then(|n| n.parse::<u32>().ok()) else { return false };
     if n > 0 {
         std::fs::write(file, (n - 1).to_string()).unwrap();
         return false;
@@ -292,6 +299,27 @@ async fn a_copy_that_is_complete_is_not_made_again() {
         assert!(tree(&b.at(&one.made, &format!("saves/Anna/{KART}"))) == tree(&b.dir.join("sd/.ns2-saves/0000000000000007")), "{which}");
         assert!(sent < 40 + cuts * 14, "{which}: {sent} MiB for 36 over {cuts} breaks: it was sent again although it was there");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_that_was_copied_is_not_read_again_to_close_it() {
+    let b = Bench::new("close").await;
+    b.save(7, "Anna", 1, b"level 1");
+    b.put(".ns2-saves/0000000000000007/big", &noise(12 << 20, 3));
+    let first = b.run().await;
+    // Also when some of its files are those of the last version already.
+    b.save(7, "Anna", 2, b"level 2");
+    b.put(".ns2-saves/0000000000000007/new", &noise(12 << 20, 4));
+    let lost = b.client.state.join(LOSE_THE_CLOSE);
+    std::fs::write(&lost, "0").unwrap();
+    b.sent();
+    let one = b.run().await;
+    let sent = b.sent() >> 20;
+    assert!(!lost.exists() && sent < 28, "{sent} MiB for 24: it was read again");
+    assert!(one.problems.is_empty() && one.made != first.made, "{:?}", one.problems);
+    assert!(tree(&b.at(&one.made, &format!("saves/Anna/{KART}"))) == tree(&b.dir.join("sd/.ns2-saves/0000000000000007")));
+    assert!(b.run().await.made.is_none(), "nothing changed since");
+    assert!(b.console.in_use.lock().unwrap().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

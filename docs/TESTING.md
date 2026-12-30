@@ -206,7 +206,7 @@ Emutron found it: with a break every 4 s, a backup in 0.0.5 stayed at 36 MB of a
 Two faults that never got into a release:
 
 - An early 1.0.35 kept a folder's list for a minute, and a file added right after a download was missing from the next one. Found on the Switch 2.
-- When the connection broke just as everything had arrived, the finished copy was thrown away, and every later break began it from zero. Found by Emutron. Such a copy is kept now. A test loses the last word on purpose, for a save, a file and a folder.
+- When the connection broke just as everything had arrived, the finished copy was thrown away, and every later break began it from zero. Found by Emutron. Such a copy is kept now. A test loses the last word on purpose, for a save, a file and a folder. The same goes for a break between copying a save and closing it, which only cost time.
 
 Results:
 
