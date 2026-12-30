@@ -158,7 +158,7 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
         let r = async {
             let single = match single {
                 Some(known) => known,
-                None => *single.insert(lone(&s, path).await?),
+                None => *single.insert(lone(&s, id, path).await?),
             };
             let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
             let (mut job, m) = open_download(&s, id, path, flags, CREDIT).await?;
@@ -210,8 +210,11 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
     Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent, twice: 0, seconds: started.elapsed().as_secs_f64(), mixed })
 }
 /// Whether `path` is one file. A folder with one file in it looks the same; only in there is something to open.
-async fn lone(s: &Session, path: &str) -> Result<bool, SendError> {
-    let (job, m) = open_download(s, ava1::keys::random_bytes()?, path, gen::JF_SINGLE_FILE, 0).await?;
+/// `id`: of the download this is for. Asking gets one of its own from it, also the same each time: a console that needs
+/// long to list a folder can then go on with that over the next connection.
+async fn lone(s: &Session, mut id: [u8; 16], path: &str) -> Result<bool, SendError> {
+    id[0] ^= 1;
+    let (job, m) = open_download(s, id, path, gen::JF_SINGLE_FILE, 0).await?;
     cancel(job).await;
     Ok(match &m.entries[..] {
         [e] if e.kind == gen::ENTRY_FILE => !opens(s, &format!("{path}/{}", e.path)).await?,
