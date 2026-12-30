@@ -103,10 +103,11 @@ impl Sink for Skipping {
     fn resume_key(&self) -> Option<(String, bool)> { self.0.resume_key() }
     fn discard_staged(&self) -> io::Result<()> { self.0.discard_staged() }
     fn resume_staged(&self, journaled: bool, all_done: bool) { self.0.resume_staged(journaled, all_done) }
+    fn untouched(&self, id: u32) -> bool { self.0.untouched(id) }
     fn position(&self, d: &BTreeSet<u32>, p: &std::collections::BTreeMap<u32, RangeSet>) -> io::Result<()> { self.0.position(d, p) }
 }
 
-fn part(p: &Path) -> PathBuf {
+pub(crate) fn part(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(".ava-part"); // where a LocalSink builds a new folder or a single file
     s.into()
@@ -126,7 +127,7 @@ async fn quiet(jobs: PathBuf) {
     let _ = tokio::task::spawn_blocking(wait).await;
 }
 /// What an interrupted download of the same files left in `part`: whole files, and pieces of big ones.
-fn resumed(job: &Path, part: &Path, single: bool, m: &Manifest) -> Need {
+pub(crate) fn resumed(job: &Path, part: &Path, single: bool, m: &Manifest) -> Need {
     let mut st = State::default();
     if let Ok(records) = Journal::read(job) {
         records.iter().for_each(|r| st.apply(r));
@@ -244,15 +245,16 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Downloads `src` from the console into `dest`, except what `prev` has.
-    async fn fetch(&self, s: &Session, src: &str, kind: Kind, dest: &Path, prev: &Earlier) -> Result<Got, Stop> {
+    /// Downloads `src` from the console into `dest`, except what `prev` has. `commit`: which state of a save it is.
+    async fn fetch(&self, s: &Session, src: &str, kind: Kind, commit: Option<u64>, dest: &Path, prev: &Earlier) -> Result<Got, Stop> {
         let before = self.last_copy(&format!("setup:{src}"));
         let (single, save) = (kind == Kind::File, kind == Kind::Save);
         let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
         let credit = 32 << 20;
-        // The same id for the same place, so that a download that stopped goes on. Another computer has its own.
+        // The same id for the same place, so that a download that stopped goes on. Another computer has its own, and so
+        // has each state of a save: its files have no dates, so nothing else tells an old piece from a new one.
         let (me, console) = (ava1::hex::encode(&self.client.me.public()), ava1::hex::encode(&s.peer_key()));
-        let h = blake3::hash(format!("backup {me} {console} {src}").as_bytes());
+        let h = blake3::hash(format!("backup {me} {console} {src}{}", commit.map(|n| format!(" as of {n}")).unwrap_or_default()).as_bytes());
         let id: [u8; 16] = h.as_bytes()[..16].try_into().unwrap();
         let (mut job, m) = open_download(s, id, src, flags, credit).await?;
         // Before a byte is written: one name it cannot store must cost this item, not the backup.
@@ -294,8 +296,8 @@ impl Run<'_> {
         let jobs_dir = self.work.join(".jobs");
         std::fs::create_dir_all(&jobs_dir)?;
         let job_dir = job_dir(&jobs_dir, &id);
-        if save {
-            // Its files have no dates. What an interrupted run left may be from before the game saved again.
+        if save && (commit.is_none() || !job_dir.exists()) {
+            // What an interrupted run left may be from before the game saved again.
             remove(&job_dir)?;
             remove(&part(dest))?;
         }
@@ -393,7 +395,7 @@ impl Run<'_> {
             }
             let prev = self.earlier(&item.id)?;
             let kind = if e.folder == 0 { Kind::File } else { Kind::Folder };
-            let mut got = self.fetch(s, &src, kind, &self.work.join(&item.folder), &prev).await;
+            let mut got = self.fetch(s, &src, kind, None, &self.work.join(&item.folder), &prev).await;
             if let Err(Stop::Refused(why)) = &mut got {
                 if why.starts_with("cannot read /") {
                     why.push_str(" (a program that is open on the console may be using a file in it)");
@@ -478,7 +480,14 @@ impl Run<'_> {
             let got = match call(s, ns2_gen::METHOD_SAVE_OPEN, &body).await {
                 Ok(r) => {
                     let o: SaveOpened = read(&r)?;
-                    let r = self.fetch(s, &o.root, Kind::Save, &dest, &prev).await;
+                    if part(&dest).exists() && item.commit.is_some() {
+                        // To go on with that, it must be the same state still. From here on nobody can change it.
+                        let now: SaveList = read(&call(s, ns2_gen::METHOD_SAVE_LIST, &[]).await?)?;
+                        if let Some(i) = now.saves.iter().find(|i| i.save_id == save_id) {
+                            (item.commit, item.saved_at) = (i.commit, i.saved_at);
+                        }
+                    }
+                    let r = self.fetch(s, &o.root, Kind::Save, item.commit, &dest, &prev).await;
                     let c: SaveClosed = read(&call(s, ns2_gen::METHOD_SAVE_CLOSE, &body).await?)?;
                     item.too_deep = c.too_deep;
                     r

@@ -140,6 +140,7 @@ async fn goes_on_after_the_network_went_away() {
         b.put(&format!("kaihen/small{i}"), &noise(3000, i));
     }
     b.put("switch/huge", &noise(60 << 20, 99));
+    b.console.speed.store(60 << 20, SeqCst);
     b.console.cut_after.store(70 << 20, SeqCst);
     let one = b.run().await;
     assert_eq!(b.console.cut_after.load(SeqCst) >> 40, u64::MAX >> 40, "the network did go away");
@@ -234,6 +235,23 @@ async fn a_save_that_was_cut_off_is_read_anew() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_save_that_stayed_the_same_goes_on() {
+    let b = Bench::new("same-save").await;
+    b.save(7, "Anna", 1, b"level 1");
+    b.put(".ns2-saves/0000000000000007/big", &noise(40 << 20, 3));
+    b.console.speed.store(40 << 20, SeqCst);
+    // Longer than any of these connections lasts.
+    b.console.cut_again.store(16 << 20, SeqCst);
+    b.console.cut_after.store(16 << 20, SeqCst);
+    let one = b.run().await;
+    let (cuts, sent) = (b.console.cuts.load(SeqCst), b.sent() >> 20);
+    assert!((2..=9).contains(&cuts) && sent < 40 + cuts * 14, "{sent} MiB for 40 over {cuts} breaks");
+    assert!(one.problems.is_empty(), "{:?}", one.problems);
+    let here = tree(&b.at(&one.made, &format!("saves/Anna/{KART}")));
+    assert!(here == tree(&b.dir.join("sd/.ns2-saves/0000000000000007")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn waits_until_a_stopped_one_has_written_its_last_file() {
     let b = Bench::new("still-writing").await;
     b.save(7, "Anna", 1, b"level 1");
@@ -253,6 +271,7 @@ async fn waits_until_a_stopped_one_has_written_its_last_file() {
         }
         drop(lock);
     });
+    b.save(7, "Anna", 2, b"level 2"); // so what the first one left is of no use
     let one = b.run().await;
     late.join().unwrap();
     assert!(one.problems.is_empty(), "{:?}", one.problems);
@@ -398,4 +417,23 @@ async fn an_update_is_a_version_of_its_own() {
     assert_eq!(all[0].name, one.made.unwrap());
     assert_eq!(all[1].updated(&all[0]), [("System", "23.0.1".into(), "23.1.0".into())]);
     assert_eq!(all[2].updated(&all[1]), [("kaiHEN", "20261208.1".into(), "20261219.1".into())]);
+}
+
+/// Without it a large file (from 8 MiB) is checked again in full at each new connection (AVA1 1.0.34).
+#[test]
+fn a_large_file_it_wrote_itself_counts_as_checked() {
+    let dir = std::env::temp_dir().join(format!("ns2-untouched-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = noise(8 << 20, 1);
+    std::fs::write(dir.join("a.bin"), &data).unwrap();
+    let m = ava1::manifest::single(&ava1::source::LocalSource::new(dir.clone()), "a.bin").unwrap();
+    let to = dir.join("copy.bin");
+    let sink = Skipping(LocalSink::new(to.clone(), true).with_log(false, PackOpts::default()));
+    sink.prepare(&m).unwrap();
+    sink.write_at(0, 0, &data).unwrap();
+    assert!(sink.untouched(0));
+    std::fs::write(part(&to), b"somebody else").unwrap();
+    assert!(!sink.untouched(0));
+    drop(sink);
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -78,9 +78,9 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "ava1"
-version = "1.0.32"
+version = "1.0.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92d9d1fa35a2ea1b4dbe4a1fbf0adf6c9a17aee8329ac0ec0c176556076c8860"
+checksum = "94cec0a556c7ba8fbf1cba62264f23c568d2e827115bedc6efe930d5a26fcf8d"
 dependencies = [
  "blake2",
  "blake3",
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-cli"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "ns2-core",
  "tokio",
@@ -1048,7 +1048,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-core"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "ava1",
  "blake3",
@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-engine"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "axum",
  "base64 0.22.1",

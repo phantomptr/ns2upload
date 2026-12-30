@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ava1::gen;
+use ava1::journal::job_dir;
 use ava1::manifest::{self, Manifest};
 use ava1::recv::{self, LocalSink, RecvOptions};
 use ava1::router::JobLink;
@@ -12,9 +13,10 @@ use ava1::send::{Progress, SendError};
 use ava1::session::Session;
 use ava1::source::LocalSource;
 
+use crate::backup::{part, resumed};
 use crate::client::{call, read, reason, show, Client};
 use crate::ns2_gen::{CardList, METHOD_CARD_LIST};
-use crate::push::push;
+use crate::push::{push, Stop, Tries};
 use crate::{names, Res};
 
 const CREDIT: u64 = 32 << 20;
@@ -115,9 +117,22 @@ pub async fn send(c: &Client, src: &Path, folder: &str) -> Res<Sent> {
     Ok(Sent { dest, files: p.done.files, bytes: p.done.bytes, sent: p.sent, twice: p.done.resent, seconds: p.seconds, mixed: p.mixed })
 }
 
-/// Copies a file or folder from the console into `folder`.
+/// How long what an interrupted download noted is kept, for the same one to go on.
+const NOTES: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// Removes what downloads noted that nobody went on with. Versions before 0.0.6 left something for every download.
+fn tidy(jobs: &Path) {
+    let old = |e: &std::fs::DirEntry| e.metadata()?.modified()?.elapsed().map_err(std::io::Error::other);
+    for job in std::fs::read_dir(jobs).into_iter().flatten().flatten() {
+        if old(&job).is_ok_and(|age| age > NOTES) {
+            let _ = std::fs::remove_dir_all(job.path());
+        }
+    }
+}
+
+/// Copies a file or folder from the console into `folder`. The same call again goes on where it stopped.
 pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
-    let name = path.trim_end_matches('/').rsplit('/').next().filter(|n| !n.is_empty()).ok_or("name a file or folder")?;
+    let path = path.trim_end_matches('/');
+    let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or("name a file or folder")?;
     let to = folder.join(name);
     if to.exists() {
         return Err(format!("{} is there already", to.display()).into());
@@ -130,48 +145,88 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
     let shown = show(c, &progress, Arc::default());
     let jobs_dir = c.state.join("receive");
     std::fs::create_dir_all(&jobs_dir)?;
-    let result = async {
-        let (mut job, mut m) = open_download(&s, ava1::keys::random_bytes()?, path, gen::JF_SINGLE_FILE, CREDIT).await?;
-        // A lone file and a folder with one file in it look the same. Only in the folder is there something to open.
-        let single = match &m.entries[..] {
-            [e] if e.kind == gen::ENTRY_FILE => !opens(&s, &format!("{}/{}", path.trim_end_matches('/'), e.path)).await?,
-            _ => false,
-        };
-        let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
-        if !single {
-            cancel(job).await;
-            (job, m) = open_download(&s, ava1::keys::random_bytes()?, path, flags, CREDIT).await?;
-        }
-        let paths = || m.entries.iter().map(|e| e.path.as_str());
-        let twice = || names::clash(paths()).map(|(a, b)| format!("{a:?} and {b:?} would be one file on this computer"));
-        let open: Vec<_> = m.entries.iter().filter(|e| in_use(e)).map(|e| e.path.clone()).collect();
-        let open = (!open.is_empty()).then(|| format!("a program on the console has this open, close it first: {}", names::some(&open)));
-        let no = open.or_else(|| paths().chain([name]).find_map(|p| names::unstorable(p, cfg!(windows))));
-        if let Some(message) = no.or_else(|| twice().filter(|_| cfg!(any(windows, target_os = "macos")))) {
-            cancel(job).await;
-            return Err(SendError::Refused { status: gen::ERR_PATH, message });
-        }
-        let o = RecvOptions {
-            credit: CREDIT,
-            flags,
-            jobs_dir,
-            ordered: false,
-            progress: progress.clone(),
-            cancel: Arc::default(),
-            progress_deadline: None,
-        };
-        recv::download_run(&mut job, m, None, Arc::new(LocalSink::new(to.clone(), single)), o).await
+    tidy(&jobs_dir);
+    // The same id for the same files and the same place: by it both sides know what is there already.
+    let mut h = blake3::Hasher::new();
+    let place = std::path::absolute(&to)?;
+    for part in [b"get", &c.me.public()[..], &s.peer_key()[..], path.as_bytes(), place.as_os_str().as_encoded_bytes()] {
+        h.update(&(part.len() as u64).to_le_bytes()).update(part);
     }
-    .await;
+    let id: [u8; 16] = h.finalize().as_bytes()[..16].try_into().unwrap();
+    let (mut single, mut had) = (None, None);
+    let mut attempt = async |s: Session| {
+        let r = async {
+            let single = match single {
+                Some(known) => known,
+                None => *single.insert(lone(&s, path).await?),
+            };
+            let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
+            let (mut job, m) = open_download(&s, id, path, flags, CREDIT).await?;
+            let paths = || m.entries.iter().map(|e| e.path.as_str());
+            let twice = || names::clash(paths()).map(|(a, b)| format!("{a:?} and {b:?} would be one file on this computer"));
+            let open: Vec<_> = m.entries.iter().filter(|e| in_use(e)).map(|e| e.path.clone()).collect();
+            let open = (!open.is_empty()).then(|| format!("a program on the console has this open, close it first: {}", names::some(&open)));
+            let no = open.or_else(|| paths().chain([name]).find_map(|p| names::unstorable(p, cfg!(windows))));
+            if let Some(message) = no.or_else(|| twice().filter(|_| cfg!(any(windows, target_os = "macos")))) {
+                cancel(job).await;
+                return Err(Stop::No(message));
+            }
+            had.get_or_insert_with(|| {
+                let there = resumed(&job_dir(&jobs_dir, &id), &part(&to), single, &m);
+                let whole: u64 = there.done.iter().filter_map(|i| m.entry(*i)).map(|e| e.size).sum();
+                whole + there.partial.values().map(|r| r.covered()).sum::<u64>()
+            });
+            let o = RecvOptions {
+                credit: CREDIT,
+                flags,
+                jobs_dir: jobs_dir.clone(),
+                ordered: false,
+                progress: progress.clone(),
+                cancel: Arc::default(),
+                progress_deadline: None,
+            };
+            Ok(recv::download_run(&mut job, m, None, Arc::new(LocalSink::new(to.clone(), single)), o).await?)
+        };
+        let r = r.await;
+        s.close().await;
+        r
+    };
+    let mut tries = Tries::new(c, progress.clone(), Some(s));
+    let attempts = async {
+        loop {
+            let s = tries.session().await?;
+            let r = attempt(s).await;
+            if let Some(done) = tries.ended(r).await? {
+                return Res::Ok(done);
+            }
+        }
+    };
+    let result = attempts.await;
     shown.abort();
-    s.close().await;
-    let r = result.map_err(|e| match e {
-        SendError::Refused { status, message } => reason(status, message),
-        e => e.to_string(),
-    })?;
+    let r = result?;
+    let _ = std::fs::remove_dir_all(job_dir(&jobs_dir, &id));
     let mixed = std::mem::take(&mut *progress.changed_files.lock().unwrap()).into_iter().collect();
-    let seconds = started.elapsed().as_secs_f64();
-    Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent: r.bytes, twice: 0, seconds, mixed })
+    let sent = r.bytes.saturating_sub(had.unwrap_or(0));
+    Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent, twice: 0, seconds: started.elapsed().as_secs_f64(), mixed })
+}
+/// Whether `path` is one file. A folder with one file in it looks the same; only in there is something to open.
+async fn lone(s: &Session, path: &str) -> Result<bool, SendError> {
+    let (job, m) = open_download(s, ava1::keys::random_bytes()?, path, gen::JF_SINGLE_FILE, 0).await?;
+    cancel(job).await;
+    Ok(match &m.entries[..] {
+        [e] if e.kind == gen::ENTRY_FILE => !opens(s, &format!("{path}/{}", e.path)).await?,
+        _ => false,
+    })
+}
+impl From<SendError> for Stop {
+    fn from(e: SendError) -> Self {
+        match e {
+            SendError::Disconnected(why) => Stop::Away(why),
+            e @ SendError::OpenTimeout(_) => Stop::Away(e.to_string()),
+            SendError::Refused { status, message } => Stop::No(reason(status, message)),
+            e => Stop::No(e.to_string()),
+        }
+    }
 }
 
 /// A file or folder on the card.
@@ -266,6 +321,79 @@ mod tests {
         let why = get(&b.client, "/switch/app/a.nro", &to.join("2")).await.err().unwrap().to_string();
         assert!(why.contains("busy"), "{why}");
         assert!(!to.join("2/a.nro").exists());
+    }
+
+    /// Bytes that are nowhere twice, so that a piece in the wrong place shows.
+    fn big(mib: usize) -> Vec<u8> {
+        let mut b = vec![0; mib << 20];
+        blake3::Hasher::new().finalize_xof().fill(&mut b);
+        b
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_download_goes_on_however_often_the_network_breaks() {
+        let b = Bench::new("breaks").await;
+        let data = big(40);
+        b.console.speed.store(40 << 20, SeqCst);
+        b.put("switch/app/big.bin", &data);
+        b.put("switch/app/small.txt", b"small");
+        let to = b.dir.join("here");
+        // Of a folder, and of a lone file.
+        for (what, at) in [("/switch/app", "app/big.bin"), ("/switch/app/big.bin", "big.bin")] {
+            b.console.cuts.store(0, SeqCst);
+            b.console.cut_again.store(16 << 20, SeqCst);
+            b.console.cut_after.store(16 << 20, SeqCst);
+            b.sent();
+            let r = get(&b.client, what, &to).await.unwrap();
+            b.console.cut_again.store(0, SeqCst);
+            let (cuts, sent) = (b.console.cuts.load(SeqCst), b.sent() >> 20);
+            assert!(cuts >= 2, "{what}: the network did not break: {cuts}");
+            // What came in the last moment before each break goes twice: progress is noted four times a second.
+            assert!(cuts <= 9 && sent < 40 + cuts * 14, "{what}: {sent} MiB for 40 over {cuts} breaks: it started over");
+            assert!(std::fs::read(to.join(at)).unwrap() == data, "{what}");
+            assert_eq!(r.bytes, r.sent);
+        }
+        assert_eq!(std::fs::read_dir(b.client.state.join("receive")).unwrap().count(), 0, "nothing is left of it");
+        assert!(!to.join("app.ava-part").exists() && !to.join("big.bin.ava-part").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_same_download_again_goes_on_where_it_stopped() {
+        let b = Bench::new("again").await;
+        let data = big(40);
+        b.console.speed.store(40 << 20, SeqCst);
+        b.put("switch/big.bin", &data);
+        let to = b.dir.join("here");
+        let jobs = b.client.state.join("receive");
+        // The network goes away, and while it waits for the console the program is closed.
+        b.console.cut_after.store(30 << 20, SeqCst);
+        let gone = async {
+            while b.console.cuts.load(SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        };
+        tokio::select! {
+            r = get(&b.client, "/switch/big.bin", &to) => panic!("too fast: {}", r.is_ok()),
+            () = gone => {}
+        }
+        b.sent();
+        assert!(!to.join("big.bin").exists());
+        let old = jobs.join("from an old version");
+        std::fs::create_dir(&old).unwrap();
+        #[cfg(unix)] // Windows opens no folder this way
+        std::fs::File::open(&old).unwrap().set_modified(std::time::SystemTime::now() - NOTES * 2).unwrap();
+        let r = get(&b.client, "/switch/big.bin", &to).await.unwrap();
+        assert!(std::fs::read(to.join("big.bin")).unwrap() == data);
+        let sent = b.sent();
+        assert!(r.sent < r.bytes && sent < 30 << 20, "all of it came again: it says {}, {sent} were sent", r.sent);
+        #[cfg(unix)]
+        assert_eq!(std::fs::read_dir(&jobs).unwrap().count(), 0, "the old one is gone too");
+        // Another version of the file: nothing of the first one stays in it.
+        std::fs::remove_file(to.join("big.bin")).unwrap();
+        b.put("switch/big.bin", b"new");
+        get(&b.client, "/switch/big.bin", &to).await.unwrap();
+        assert_eq!(std::fs::read(to.join("big.bin")).unwrap(), b"new");
     }
 
     #[tokio::test(flavor = "multi_thread")]

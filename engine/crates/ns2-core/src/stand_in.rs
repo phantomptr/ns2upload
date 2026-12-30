@@ -81,6 +81,15 @@ pub struct Console {
     pub opened: Mutex<Vec<u64>>,
     /// Bytes the console may still send before the network goes away once; and all it sent.
     pub cut_after: AtomicU64,
+    /// The same again each time, not only once. 0: only once.
+    pub cut_again: AtomicU64,
+    pub cuts: AtomicU64,
+    /// Ends every connection there is.
+    broke: tokio::sync::Notify,
+    /// Bytes a second over all connections from the console. 0: as fast as it goes, which is some GB.
+    pub speed: AtomicU64,
+    /// When the next bytes may leave at that speed.
+    free: Mutex<Option<tokio::time::Instant>>,
     pub sent: AtomicU64,
     /// Transfers it will refuse as busy, without a reason, as while it still ends one of the same id.
     pub busy: AtomicU64,
@@ -172,9 +181,22 @@ async fn pipe(mut from: impl AsyncReadExt + Unpin, mut to: impl AsyncWriteExt + 
     let mut b = vec![0; 16 << 10];
     while let Ok(n @ 1..) = from.read(&mut b).await {
         if count {
+            let speed = c.speed.load(SeqCst);
+            if speed > 0 {
+                let at = {
+                    let mut free = c.free.lock().unwrap();
+                    let now = tokio::time::Instant::now();
+                    let at = free.unwrap_or(now).max(now) + std::time::Duration::from_secs_f64(n as f64 / speed as f64);
+                    *free.insert(at)
+                };
+                tokio::time::sleep_until(at).await;
+            }
             c.sent.fetch_add(n as u64, SeqCst);
             if c.cut_after.try_update(SeqCst, SeqCst, |a| a.checked_sub(n as u64)).is_err() {
-                c.cut_after.store(u64::MAX, SeqCst); // once
+                let again = c.cut_again.load(SeqCst);
+                c.cut_after.store(if again == 0 { u64::MAX } else { again }, SeqCst);
+                c.cuts.fetch_add(1, SeqCst);
+                c.broke.notify_waiters();
                 return;
             }
         }
@@ -263,8 +285,8 @@ impl Bench {
             while let Ok((near, _)) = front.accept().await {
                 let far = TcpStream::connect(to).await.unwrap();
                 let ((nr, nw), (fr, fw)) = (near.into_split(), far.into_split());
-                let (c1, c2) = (c.clone(), c.clone());
-                tokio::spawn(async move { tokio::select! { () = pipe(nr, fw, c1, false) => {}, () = pipe(fr, nw, c2, true) => {} } });
+                let (c0, c1, c2) = (c.clone(), c.clone(), c.clone());
+                tokio::spawn(async move { tokio::select! { () = pipe(nr, fw, c1, false) => {}, () = pipe(fr, nw, c2, true) => {}, () = c0.broke.notified() => {} } });
             }
         });
         let client = Client { addr, state, me: Arc::new(me), peers: Arc::new(Mutex::new(knows_host)), say: Arc::new(|_| {}) };

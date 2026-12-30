@@ -1,5 +1,15 @@
 # Changes
 
+## 0.0.6
+
+Backups and downloads get through a bad connection.
+
+- When the connection to the console broke again and again, the backup of a large file or save could stand still for good. Now it gets further every time.
+- A download from the SD card goes on by itself after the connection broke. Before, it stopped. `ns2 get` also goes on when you run it again.
+- Downloads no longer leave small files behind in NS2Upload's own folder.
+
+To update from 0.0.5, press **Update** on the page, then **Update it on the console**. From an older version, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
+
 ## 0.0.5
 
 NS2Upload updates itself from now on.

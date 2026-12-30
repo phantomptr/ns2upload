@@ -13,7 +13,7 @@ const USAGE: &str = "usage: ns2 [--state <folder>] <console address> <command>
   send <file|folder> <folder on the SD card>
                           copies it there; run it again to go on with an upload that stopped
   get <path on the SD card> <folder>
-                          copies a file or folder from the console
+                          copies a file or folder from the console; run it again to go on with one that stopped
   list <folder on the SD card>
                           every file in it, with its size
   backup <folder> [--without <name>]...
@@ -211,7 +211,8 @@ async fn run() -> Res<()> {
         }
         [console, "get", path, folder] => {
             let r = transfer::get(&open(console, state).await?, path, Path::new(folder)).await?;
-            println!("{}: {} files, {:.1} MiB in {:.1} s ({:.1} MiB/s)", r.dest, r.files, mib(r.bytes), r.seconds, mib(r.bytes) / r.seconds);
+            let had = if r.sent < r.bytes { format!(" in all. This run got {:.1} MiB", mib(r.sent)) } else { String::new() };
+            println!("{}: {} files, {:.1} MiB{had} in {:.1} s ({:.1} MiB/s)", r.dest, r.files, mib(r.bytes), r.seconds, mib(r.sent) / r.seconds);
             if let Some(w) = r.warning() {
                 println!("{w}");
             }
