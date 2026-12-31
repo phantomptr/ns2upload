@@ -53,6 +53,7 @@ It runs as user 1000, who must be able to write to the backup folder. The consol
 
 The version is in `engine/Cargo.toml` and `helper/source/node.h`, its notes in `CHANGELOG.md`; `tools/package.sh version` checks that they agree.
 
+1. Take the newest list of supporters: `tools/supporters.py`. It comes from PS5Upload; names only.
 1. Try it: `gh workflow run release.yml --ref <branch>` builds, tests and packs everything for every system. The files are with the run, under "release".
 2. Try the console's program from there on a console, and the pretend Switch (above).
 3. Push the tag `v<version>`. The same run then signs `latest.json` and makes a **draft** release. Nobody else sees it until somebody publishes it on GitHub.

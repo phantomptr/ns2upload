@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{middleware, Json, Router};
 use futures_util::StreamExt;
@@ -47,6 +47,13 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/page.css", file("text/css; charset=utf-8", include_str!("page/page.css")))
         .route("/page.js", file("text/javascript; charset=utf-8", include_str!("page/page.js")))
         .route("/icon.svg", file("image/svg+xml", include_str!("page/icon.svg")))
+        .route("/thanks", get(|| async { Redirect::permanent("/thanks/") })) // its files are beside it
+        .route("/thanks/", file("text/html; charset=utf-8", include_str!("page/thanks/index.html")))
+        .route("/thanks/thanks.css", file("text/css; charset=utf-8", include_str!("page/thanks/thanks.css")))
+        .route("/thanks/thanksSky.css", file("text/css; charset=utf-8", include_str!("page/thanks/thanksSky.css")))
+        .route("/thanks/thanks.js", file("text/javascript; charset=utf-8", include_str!("page/thanks/thanks.js")))
+        .route("/thanks/starHeart.js", file("text/javascript; charset=utf-8", include_str!("page/thanks/starHeart.js")))
+        .route("/thanks/supporters.json", file("application/json", include_str!("page/thanks/supporters.json")))
         .route("/phone.svg", get(phone))
         .route("/api/state", get(state))
         .route("/api/settings", post(settings))

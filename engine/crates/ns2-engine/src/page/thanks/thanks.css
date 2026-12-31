@@ -1,0 +1,21 @@
+/* What is around the picture. The picture itself is thanksSky.css, the same in every PhantomPtr project. */
+:root {
+  color-scheme: light dark;
+  --font-display: ui-rounded, "Hiragino Maru Gothic ProN", Nunito, Quicksand, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  background: light-dark(#e9edf2, #1b222d);
+  color: light-dark(#1d2633, #e8edf4);
+  font: 1rem/1.5 var(--font-display);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 74rem; padding: 1.25rem 1.5rem 4rem; }
+a { color: light-dark(#0873ad, #4bb9f2); }
+header a { display: inline-block; padding: .6rem 0; font-weight: 600; }
+h1 { margin: 1.5rem 0 .75rem; font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.1; letter-spacing: -.02em; text-align: center; }
+.line { max-width: 40rem; margin: 0 auto 2rem; text-align: center; text-wrap: pretty; color: light-dark(#566275, #a3afc1); }
+.thanks-sky { margin-bottom: 2rem; }
+.thanks-sky :focus-visible, header :focus-visible, .line :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; border-radius: .3rem; }
+#pause { min-height: 2.75rem; padding: .4rem 1.2rem; font: inherit; font-size: .95rem; color: var(--starlight); background: rgb(255 255 255 / .1); border: 1px solid rgb(255 255 255 / .28); border-radius: 99px; cursor: pointer; }
+#pause:hover { background: rgb(255 255 255 / .18); }
+#more { margin: 1.5rem 0 0; color: var(--lilac); }
+@media (max-width: 40rem) { body { padding-inline: 1rem; } }

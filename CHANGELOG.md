@@ -1,5 +1,11 @@
 # Changes
 
+## 0.0.7
+
+- A page that thanks everyone who supports NS2Upload and its sister apps: the link is at the bottom of NS2Upload's page.
+
+To update from 0.0.5 or 0.0.6, press **Update** on the page, then **Update it on the console**. From an older version, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
+
 ## 0.0.6
 
 Backups and downloads get through a bad connection.

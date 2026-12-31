@@ -21,7 +21,7 @@ When an update or a mod breaks something, you put back the version that worked.<
 
 <p align="center">For Windows, macOS and Linux. Needs a Switch 2 with <a href="https://github.com/ouncebrew/kaihen">kaiHEN</a>.</p>
 
-> **This is the first version.** It was tested on one Switch 2 (system 23.0.1). [What was not tried yet](CHANGELOG.md).
+> **Young, and tested on one Switch 2** (system 23.0.1). [What was tried, and what not yet](docs/STATUS.md#not-tried).
 
 ![The page: moments on the left, what was on the console then on the right, each with a button to put it back](docs/page.png)
 
@@ -31,7 +31,7 @@ When an update or a mod breaks something, you put back the version that worked.<
 - **The SD card on the page:** look at it, download from it, and send files and whole folders to it.
 - **Nothing is lost by putting something back:** what is there now is backed up first, the TV asks before anything changes, and it is all or nothing.
 - **Ordinary files:** a backup is a folder you can open with anything. Files that did not change take no extra room.
-- **Private:** your computer and your console talk to each other and to nobody else. Backups are not encrypted, so keep the folder to yourself.
+- **Private:** your saves stay between your computer and your console. NS2Upload only looks for its own new versions on the internet, and you can switch that off. Backups are not encrypted, so keep the folder to yourself.
 
 ![The SD card: every folder with a download button, and a tick for what is backed up](docs/card.png)
 
@@ -48,6 +48,16 @@ Found a security problem? [Report it privately](SECURITY.md).
 [Design](docs/DESIGN.md), [building and releasing](docs/DEVELOPMENT.md), [status](docs/STATUS.md).
 
 NS2Upload is the sibling of [PS5Upload](https://github.com/phantomptr/ps5upload) and [PS4Upload](https://github.com/phantomptr/ps4upload), an UndefinedLab project like them.
+
+## Thank you
+
+A gift supports every PhantomPtr project, not just one app. That's why each of them thanks the same people.
+
+<!-- supporters: tools/supporters.py -->
+Sponge&nbsp;Bob · Niftyas · BigPapii420 · clincher · Heng · Ice · Marv530e · mikekay1 · San · aazzawe · TheOnlyDRAGooN&nbsp;(z3rounit) · Dennis · gabuscus · Slappula · ALi · Andre · b1ackcoffee · Bud · DM · drsam · f0d · GorFMan · Jakob&nbsp;Trammell · Jasx316 · JB · Joe&nbsp;Szymkowicz · John&nbsp;Malpas · Jojo007 · Khairul&nbsp;Hazziq&nbsp;Zufar&nbsp;Che&nbsp;Zulkifly · kheops · LEO · Lucky · maephisto · MagneTo · Matt · Moes · Peejay571 · PS5FOREVA · Ronnie&nbsp;K. · RunWhiteboyRun · Thanks&nbsp;man · The&nbsp;One&nbsp;Piece&nbsp;Is&nbsp;Real · USER · Mohd&nbsp;Rahimi&nbsp;Samsuddin · KreeD · Moleculdoooo · nebula · SailorJill · Waleed · Ayan&nbsp;Bhattacharya · B3aver08 · Beetle · David&nbsp;Rabilero · Doobey · Florian · Gr33k420 · hernanr1993 · J.&nbsp;R.&nbsp;Acosta · Joey&nbsp;Lam · kuttenkop&nbsp;de&nbsp;kutjelikker · mais · Mehmet · Niko · Pablo · Ry · Saketh · StrijderNL · thanks · TOPMUSICMAN8 · Ferko · GerardoPTC · Christian · Meylan · Milan&nbsp;Jana · Dan · Muucuusss · Tom · AciDFliX · Angry&nbsp;Cj · Bakasur · giorgen71 · Griffdaddy · here · K3n1ch1V · Kornakkel · Marc · Mayankk! · Pedro&nbsp;Madureira · peter · reo · Rubén · Snowcone&nbsp;Wizard · Turcan&nbsp;Vadim · Zeiko · Luc56 · cybercho · thdork · broski · Reinyaa · Man&nbsp;Nguyen · TheSpielor · WordsWorthLess · LSSwart · washbear · Kojo220 · OLEKSII&nbsp;MARTYNOV · YouTube:&nbsp;Clawh · and 13 who gave without a name
+<!-- /supporters -->
+
+[PhantomPtr on Ko-fi](https://ko-fi.com/B0B81S0WUA). A gift is a gift: NS2Upload is free and stays the same for everybody.
 
 ## License
 

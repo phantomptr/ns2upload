@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 #define NODE_PORT 9140
-#define NODE_VERSION "0.0.6"
+#define NODE_VERSION "0.0.7"
 #define NODE_LOG_LINES 18
 #define NODE_LOG_COLS 100
 

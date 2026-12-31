@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-cli"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "ns2-core",
  "tokio",
@@ -1048,7 +1048,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-core"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "ava1",
  "blake3",
@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "ns2-engine"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "axum",
  "base64 0.22.1",

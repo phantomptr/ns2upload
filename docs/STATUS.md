@@ -1,6 +1,6 @@
 # Status
 
-2026-12-30. **0.0.5** is out; the first release was 0.0.1 on 2026-12-26. Everything planned works on one Switch 2 (system 23.0.1, kaiHEN 20261219.1): transfers, backups with older versions, putting them back, the page with automatic backups, MCP, and the plugin. Results: [TESTING.md](TESTING.md). Known gaps: [DESIGN.md](DESIGN.md#known-gaps).
+2026-12-31. **0.0.6** is out; the first release was 0.0.1 on 2026-12-26. Everything planned works on one Switch 2 (system 23.0.1, kaiHEN 20261219.1): transfers, backups with older versions, putting them back, the page with automatic backups, MCP, and the plugin. Results: [TESTING.md](TESTING.md). Known gaps: [DESIGN.md](DESIGN.md#known-gaps).
 
 ## Done for the first release
 
@@ -30,9 +30,13 @@
 - [x] 2026-12-29: AVA1 1.0.32 on both ends. A stopped upload stays when another folder of the same name is sent at once. Tried on the pretend Switch and on the Switch 2.
 - [x] 2026-12-29: updates itself on the computer and the console, from GitHub or SourceForge. Tried on Linux with a silent GitHub, and on the Switch 2.
 
-## Next: 0.0.6
+## Done for 0.0.6
 
 - [x] 2026-12-30: AVA1 1.0.35 on both ends, and downloads and saves that go on after a break. Tried on the Switch 2 with a connection that breaks every 4 seconds.
+
+## Next: 0.0.7
+
+- [x] 2026-12-31: a page that thanks the supporters, in the program and on the website, and the same names in the README.
 
 ## Not tried
 
