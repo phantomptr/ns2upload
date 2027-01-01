@@ -78,7 +78,7 @@ pub struct Console {
     /// The helper as a plugin, with this game open.
     pub background: Mutex<Option<u64>>,
     failed: Mutex<Option<String>>,
-    /// A helper from before 0.0.7: it knows neither backup.done nor game.cover.
+    /// A helper from before 0.0.8: it knows neither backup.done nor game.cover.
     pub old: std::sync::atomic::AtomicBool,
     /// What the last finished backup has: save and commit number.
     pub told: Mutex<Vec<(u64, u64)>>,

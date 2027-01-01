@@ -57,7 +57,7 @@ The version is in `engine/Cargo.toml` and `helper/source/node.h`, its notes in `
 1. Take the newest list of supporters: `tools/supporters.py`. It comes from PS5Upload; names only.
 1. Try it: `gh workflow run release.yml --ref <branch>` builds, tests and packs everything for every system. The files are with the run, under "release".
 2. Try the console's program from there on a console, and the pretend Switch (above).
-3. Push the tag `v<version>`. The same run then signs `latest.json` and makes a **draft** release. Nobody else sees it until somebody publishes it on GitHub.
+3. Only when that whole run was good: push the tag `v<version>`. A tag cannot be moved or deleted, so a build that fails costs the number (0.0.7). The same run then signs `latest.json` and makes a **draft** release. Nobody else sees it until somebody publishes it on GitHub.
 4. Look at the draft, then publish it: `gh release edit v<version> --draft=false --latest`. It must be the "Latest" release, not a pre-release: the download links use that.
 
 `tools/notices.py` writes the licenses of everything inside into the downloads, and fails when a new Rust package has a license nobody has looked at. The console's program comes out the same to the last byte wherever it is built.

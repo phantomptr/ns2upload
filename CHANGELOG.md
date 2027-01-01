@@ -1,6 +1,8 @@
 # Changes
 
-## 0.0.7
+## 0.0.8
+
+(There is no 0.0.7: its build failed on one of our own tests.)
 
 A new screen on your TV.
 
