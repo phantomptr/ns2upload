@@ -33,7 +33,8 @@ static int write_all(const char *to, const ava1_backup_done_t *b, uint32_t n) {
     if (!text) return -1;
     len = (size_t)snprintf(text, cap, "%lld %s\n", (long long)time(NULL), to);
     ava1_r_init(&r, b->saves, b->saves_len);
-    while (ava1_saved_state_next(&r, &s) == 1) len += (size_t)snprintf(text + len, cap - len, "%016" PRIx64 " %" PRIu64 "\n", s.save_id, s.commit);
+    while (len < cap && ava1_saved_state_next(&r, &s) == 1) len += (size_t)snprintf(text + len, cap - len, "%016" PRIx64 " %" PRIu64 "\n", s.save_id, s.commit);
+    if (len >= cap) len = cap - 1; /* a line has at most 38 letters: never */
     if ((ok = (fd = open(MARKS ".new", O_WRONLY | O_CREAT | O_TRUNC, 0600)) >= 0)) {
         ok = write(fd, text, len) == (ssize_t)len && fsync(fd) == 0;
         ok = close(fd) == 0 && ok;
