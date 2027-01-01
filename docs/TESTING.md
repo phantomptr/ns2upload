@@ -216,6 +216,25 @@ Results:
 - Switch 2, with 1.0.34 or a 1.0.35 before the last: files of 114 and 229 MiB with a break every 4 s, the same each time; a download closed in the middle and started again, only the rest came; closing the program while it lists a big folder.
 - Console program `bfe44f7b…`; Background was switched off again.
 
+### 0.0.7, a screen on the TV, with AVA1 1.0.37 — 2027-01-01
+
+Results on the Switch 2, in this order, each with the build of that moment; the console program only got words and two small fixes after the first lines:
+
+- AVA1 1.0.36 (1.0.37 came after it): 3000 tiny files sent; a file added right after a download is in the next one; the same for a backup; the 3000 files through 6 breaks; 150 of 300 files put back and read again, the same.
+- The screen: every page but "first time", "no network" and "cannot start" was seen there: home with the covers, scrolling, sending with its bar, downloading, pairing and its code, Back from it, the question before putting something back, Thank you. About 28 pictures a second while the whole screen moves. Upload 10 MiB/s and download 11 MiB/s with the screen moving, as before.
+- After a backup the console said that the saves of all games are in it. That a game which saves again gets its dot was tried only with made-up data on the PC.
+- `tools/cut_off.py` 10 rounds against the program and the plugin; closing it; a backup through the plugin, with the covers.
+- Once more with the final program and AVA1 1.0.37 (`bf9e643a…`): a download of 3308 files killed and started again has the files that came in between; the same through 64 breaks, one every 2 s, is equal; a backup, also through the plugin; `tools/cut_off.py` 10 rounds each. A backup with the HOME menu open was tried with the build before.
+- All pages with made-up data on the PC (`helper/tests/test_view.c`), with the address sanitizer, in light and dark.
+
+Found on the way, also in 0.0.6: `ns2 get` or a backup killed in the middle and started again within about 10 s got the console's list of the folder from before, and missed what had changed since. To the console it looked like a broken connection. Emutron showed it once in some 50 runs, then always with a slow card (`ns2 get` 14 of 14). Now a new run calls the old download off first: 14 of 14 right, and right on the Switch 2. The first version of that fix started the list anew after each break; Emutron caught it. AVA1 1.0.37 then fixed it on its side too, and was right in 24 of 24 without ours; ours stays for consoles with an older NS2Upload.
+
+A restore moves files that have just arrived. AVA1 1.0.36 says that it may still make some of them again from its log for some seconds, so they are settled first. We never saw it go wrong: neither Emutron's power cuts at every step nor a test for it did, with or without that.
+
+### The page of thanks — 2026-12-31
+
+In Chromium, 1200 and 390 px wide, in the program and as on the website: all names are there as text, the one under the pointer lights up its star, "Pause" stops the names in the middle, nothing moves for those who asked their system for less motion, and the way back works in both places.
+
 ### Updates — 2026-12-29
 
 - PC tests: the order of the places, a silent and a refused connection, lists with a wrong or no signature, files that are too short, too long or another one, a new program that does not start here, a second click, an update while a job runs.
@@ -223,7 +242,7 @@ Results:
 - The real places, each asked for the file of 0.0.4: all three give the right one (GitHub 0.4 s, its other address 0.6 s, SourceForge 6 s).
 - The page in Chromium, also 400 px wide: "Look now", the notice, "Update", and the page comes back with the new version.
 - Switch 2, from the page: 0.0.4 over 0.0.5 while the program was open there, then 0.0.5 over 0.0.4 through the plugin. Each time the other version ran after opening it again, and it brought its plugin up to date. hbmenu may show the old number until it is opened again. Background was switched off again.
-- After the release: a program that says it is 0.0.4 became the published 0.0.5 in 3 to 6 s: normally, without github.com, without GitHub at all (from SourceForge), and with SourceForge chosen.
+- After the release: a program that says it is 0.0.4 became the published 0.0.5 in 3 to 6 s: normally, without github.com, without GitHub at all (from SourceForge), and with SourceForge chosen. The published 0.0.5 became 0.0.6 in all the same ways.
 
 ### 0.0.3, with AVA1 1.0.31 — 2026-12-27
 

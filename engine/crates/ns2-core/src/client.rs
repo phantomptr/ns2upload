@@ -97,7 +97,7 @@ impl Client {
 }
 
 /// This computer's name, for the TV: several computers may ask to pair.
-fn this_computer() -> &'static str {
+pub(crate) fn this_computer() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
         let asked = || std::process::Command::new("hostname").output().ok().and_then(|o| String::from_utf8(o.stdout).ok());

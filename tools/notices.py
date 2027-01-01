@@ -26,6 +26,7 @@ C_PARTS = [
     ("Monocypher (BSD-2-Clause or CC0-1.0), https://monocypher.org", [f"{AVA1}/c/third_party/monocypher/LICENCE.md"]),
     ("libkaihen (ISC), https://github.com/ouncebrew/kaihen", [f"{KAIHEN}/LICENSE"]),
     ("libounce (ISC), https://github.com/ouncebrew/libounce", ["licenses/libounce-ISC.txt"]),
+    ("stb_truetype and stb_image (MIT or public domain), https://github.com/nothings/stb", ["helper/third_party/stb/LICENSE"]),
     ("libnx (ISC), https://github.com/switchbrew/libnx", ["licenses/libnx-ISC.txt"]),
     ("mimalloc (MIT), https://github.com/microsoft/mimalloc", ["licenses/mimalloc-MIT.txt"]),
     ("newlib (BSD and similar), https://sourceware.org/newlib", ["licenses/newlib.txt"]),

@@ -74,6 +74,14 @@ void saves_close_idle(void) {
     unmount_unused();
     pthread_mutex_unlock(&g_mu);
 }
+int saves_open_now(uint64_t *ids, int max) {
+    int i, n = 0;
+    if (pthread_mutex_trylock(&g_mu) != 0) return 0;
+    for (i = 0; i < NX_FOLDERS && n < max; i++)
+        if (g_open[i].id) ids[n++] = g_open[i].id;
+    pthread_mutex_unlock(&g_mu);
+    return n;
+}
 void saves_close_all(void) { saves_close_until(UINT_MAX); }
 int saves_all_closed(void) {
     int i, n = 0;

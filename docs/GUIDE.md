@@ -25,8 +25,10 @@ You can check a download against `SHA256SUMS.txt` on the release page.
 ## The first backup
 
 1. Open NS2Upload on the console. A few seconds later the page offers it: press **Use the one at …**, with the address the TV shows. If it does not come up, press **Type its address**.
-2. A code comes up on the TV. Type it on the page. You do this once for each computer. For a second computer, press **Y, Pair a device** on the console first.
+2. A code comes up on the TV. Type it on the page. You do this once for each computer. For a second computer, press **Y, Pair a computer** on the console first.
 3. The first backup starts by itself, or press **Back up now**. It copies everything and takes some minutes. Later ones take seconds.
+
+The TV shows the covers of the games that have saves. A blue dot means: this game saved something that is not in a backup yet. Left and right show each game's name and when it last saved.
 
 Backups go to the folder "NS2Upload backups" in your home folder; you can change that in the settings. They are ordinary files in ordinary folders.
 

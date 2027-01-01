@@ -1,9 +1,9 @@
 name: pages
-# The website (site/) on GitHub Pages, as it is: nothing is built.
+# The website (site/) on GitHub Pages, as it is, with the Thank you page of the program.
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "engine/crates/ns2-engine/src/page/thanks/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
+      - run: cp -r engine/crates/ns2-engine/src/page/thanks site/thanks
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with: { path: site }
       - id: deployment

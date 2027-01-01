@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ava1::gen;
@@ -21,7 +21,8 @@ use ava1::wire::Message;
 
 use crate::client::{call, read, reason, show, CallError, Client, Skipped, AWAY};
 use crate::ns2_gen::{self, CardList, SaveClosed, SaveInfo, SaveList, SaveOpened, SaveRef};
-use crate::transfer::{cancel, in_use, open_download};
+use crate::transfer::{begin, cancel, in_use, open_download};
+use crate::told::{self, Kept};
 use crate::versions::{self, changes, intact, left_out, link, place, protect, remove, Change, Entry, Item, Unread, Version, RECORD, UNFINISHED};
 use crate::{names, Res};
 
@@ -205,6 +206,10 @@ struct Run<'a> {
     unread: Vec<Unread>,
     progress: Arc<Progress>,
     skipped: Arc<Skipped>,
+    /// The console's saves, by their item.
+    on_console: Vec<(String, u64, u64)>,
+    /// The downloads this run has begun.
+    begun: Mutex<HashSet<[u8; 16]>>,
 }
 
 impl Run<'_> {
@@ -260,6 +265,12 @@ impl Run<'_> {
         let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
         let credit = 32 << 20;
         let id = self.job(s, src, commit);
+        let note = self.work.join(".jobs/running");
+        let begun = self.begun.lock().unwrap().contains(&id);
+        if !begun {
+            begin(s, id, src, flags, &note).await?;
+            self.begun.lock().unwrap().insert(id);
+        }
         let (mut job, m) = open_download(s, id, src, flags, credit).await?;
         // Before a byte is written: one name it cannot store must cost this item, not the backup.
         let top = part(dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -342,6 +353,7 @@ impl Run<'_> {
         };
         quiet(self.work.join(".jobs")).await;
         ended?;
+        remove(&note)?;
         if !save {
             remove(&job_dir)?; // of a save, once it is closed: until then it may have to be found complete once more
         }
@@ -485,6 +497,8 @@ impl Run<'_> {
     async fn saves(&mut self, s: &Session) -> Result<(), Stop> {
         let list: SaveList = read(&call(s, ns2_gen::METHOD_SAVE_LIST, &[]).await?)?;
         let planned = plan(&list.saves);
+        let title = |id| list.saves.iter().find(|s| s.save_id == id).map_or(0, |s| s.title_id);
+        self.on_console = planned.iter().map(|(i, id)| (i.id.clone(), *id, title(*id))).collect();
         self.drop_items(|i| i.id.starts_with("save:") && !planned.iter().any(|(p, _)| p.id == i.id))?;
         for (mut item, save_id) in planned {
             if self.settled.contains(&item.id) {
@@ -648,13 +662,17 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
         unread: vec![],
         progress: Arc::default(),
         skipped: Arc::default(),
+        on_console: vec![],
+        begun: Mutex::default(),
     };
     let shown = show(c, &run.progress, run.skipped.clone());
     let r = run.until_done(s).await;
     shown.abort();
     r?;
 
-    let Run { work, mut now, problems, unread, .. } = run;
+    let Run { work, mut now, problems, unread, on_console, .. } = run;
+    let commit = |item: &str| now.item(item).filter(|i| i.old_because.is_none()).and_then(|i| i.commit);
+    let kept: Vec<_> = on_console.iter().map(|(item, save_id, title_id)| Kept { save_id: *save_id, title_id: *title_id, commit: commit(item) }).collect();
     for hidden in [".again", ".jobs"] {
         remove(&work.join(hidden))?;
     }
@@ -678,6 +696,7 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
         l.unasked &= unasked; // the backup somebody asked for is this one: it stays
         l.save(&root.join(&last.name))?;
         remove(&work)?;
+        told::after(c, root, &kept).await;
         return Ok(Outcome { made: None, last: Some(last.name.clone()), changes, left_out, too_deep, problems, unread });
     }
     let t = chrono::Local::now();
@@ -693,6 +712,7 @@ pub(crate) async fn make(c: &Client, root: &Path, without: Option<Vec<String>>, 
     if unasked {
         versions::thin(root, now.made)?;
     }
+    told::after(c, root, &kept).await;
     Ok(Outcome { made: Some(name), last: last.map(|v| v.name.clone()), changes, left_out, too_deep, problems, unread })
 }
 

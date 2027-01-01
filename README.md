@@ -21,17 +21,20 @@ When an update or a mod breaks something, you put back the version that worked.<
 
 <p align="center">For Windows, macOS and Linux. Needs a Switch 2 with <a href="https://github.com/ouncebrew/kaihen">kaiHEN</a>.</p>
 
-> **This is the first version.** It was tested on one Switch 2 (system 23.0.1). [What was not tried yet](CHANGELOG.md).
+> **Young, and tested on one Switch 2** (system 23.0.1). [What was tried, and what not yet](docs/STATUS.md#not-tried).
 
 ![The page: moments on the left, what was on the console then on the right, each with a button to put it back](docs/page.png)
 
+![On the TV: the games with saves on the console, and which of them saved something since the last backup](docs/tv.png)
+
+- **Shows what is not backed up yet:** the TV has the covers of your games, with a dot on each that saved since the last backup.
 - **Everything but your games:** all saves of all users, homebrew, settings, mods and kaiHEN itself.
 - **By itself:** after you close a game, without opening anything on the console ("Background"), or each time you open NS2Upload there.
 - **Finds the good one:** updates of the system and kaiHEN stand between the backups, so you see which one is from before.
 - **The SD card on the page:** look at it, download from it, and send files and whole folders to it.
 - **Nothing is lost by putting something back:** what is there now is backed up first, the TV asks before anything changes, and it is all or nothing.
 - **Ordinary files:** a backup is a folder you can open with anything. Files that did not change take no extra room.
-- **Private:** your computer and your console talk to each other and to nobody else. Backups are not encrypted, so keep the folder to yourself.
+- **Private:** your saves stay between your computer and your console. NS2Upload only looks for its own new versions on the internet, and you can switch that off. Backups are not encrypted, so keep the folder to yourself.
 
 ![The SD card: every folder with a download button, and a tick for what is backed up](docs/card.png)
 
@@ -48,6 +51,16 @@ Found a security problem? [Report it privately](SECURITY.md).
 [Design](docs/DESIGN.md), [building and releasing](docs/DEVELOPMENT.md), [status](docs/STATUS.md).
 
 NS2Upload is the sibling of [PS5Upload](https://github.com/phantomptr/ps5upload) and [PS4Upload](https://github.com/phantomptr/ps4upload), an UndefinedLab project like them.
+
+## Thank you
+
+A gift supports every PhantomPtr project, not just one app. That's why each of them thanks the same people.
+
+<!-- supporters: tools/supporters.py -->
+aazzawe · AciDFliX · ALi · Andre · Angry&nbsp;Cj · Ayan&nbsp;Bhattacharya · b1ackcoffee · B3aver08 · Bakasur · Beetle · BigPapii420 · broski · Bud · Christian · clincher · cybercho · Dan · David&nbsp;Rabilero · Dennis · DM · Doobey · drsam · f0d · Ferko · Florian · gabuscus · GerardoPTC · giorgen71 · GorFMan · Gr33k420 · Griffdaddy · Heng · here · hernanr1993 · Ice · J.&nbsp;R.&nbsp;Acosta · Jakob&nbsp;Trammell · Jasx316 · JB · Joe&nbsp;Szymkowicz · Joey&nbsp;Lam · John&nbsp;Malpas · Jojo007 · K3n1ch1V · Khairul&nbsp;Hazziq&nbsp;Zufar&nbsp;Che&nbsp;Zulkifly · kheops · Kojo220 · Kornakkel · KreeD · LEO · LSSwart · Luc56 · Lucky · maephisto · MagneTo · mais · Man&nbsp;Nguyen · Marc · Marv530e · Matt · Mayankk! · Mehmet · Meylan · mikekay1 · Milan&nbsp;Jana · Moes · Mohd&nbsp;Rahimi&nbsp;Samsuddin · Moleculdoooo · Muucuusss · nebula · Niftyas · Niko · OLEKSII&nbsp;MARTYNOV · Pablo · Pedro&nbsp;Madureira · Peejay571 · peter · PS5FOREVA · Reinyaa · reo · Ronnie&nbsp;K. · Rubén · RunWhiteboyRun · Ry · SailorJill · Saketh · San · Slappula · Snowcone&nbsp;Wizard · Sponge&nbsp;Bob · StrijderNL · thanks · Thanks&nbsp;man · thdork · The&nbsp;One&nbsp;Piece&nbsp;Is&nbsp;Real · TheOnlyDRAGooN&nbsp;(z3rounit) · TheSpielor · Tom · TOPMUSICMAN8 · Turcan&nbsp;Vadim · USER · Waleed · washbear · WordsWorthLess · YouTube:&nbsp;Clawh · Zeiko · and 14 who gave without a name
+<!-- /supporters -->
+
+[PhantomPtr on Ko-fi](https://ko-fi.com/B0B81S0WUA). A gift is a gift: NS2Upload is free and stays the same for everybody.
 
 ## License
 

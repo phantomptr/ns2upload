@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{middleware, Json, Router};
 use futures_util::StreamExt;
@@ -47,7 +47,15 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/page.css", file("text/css; charset=utf-8", include_str!("page/page.css")))
         .route("/page.js", file("text/javascript; charset=utf-8", include_str!("page/page.js")))
         .route("/icon.svg", file("image/svg+xml", include_str!("page/icon.svg")))
+        .route("/thanks", get(|| async { Redirect::permanent("/thanks/") })) // its files are beside it
+        .route("/thanks/", file("text/html; charset=utf-8", include_str!("page/thanks/index.html")))
+        .route("/thanks/thanks.css", file("text/css; charset=utf-8", include_str!("page/thanks/thanks.css")))
+        .route("/thanks/thanksSky.css", file("text/css; charset=utf-8", include_str!("page/thanks/thanksSky.css")))
+        .route("/thanks/thanks.js", file("text/javascript; charset=utf-8", include_str!("page/thanks/thanks.js")))
+        .route("/thanks/starHeart.js", file("text/javascript; charset=utf-8", include_str!("page/thanks/starHeart.js")))
+        .route("/thanks/supporters.json", file("application/json", include_str!("page/thanks/supporters.json")))
         .route("/phone.svg", get(phone))
+        .route("/cover/{title}", get(cover))
         .route("/api/state", get(state))
         .route("/api/settings", post(settings))
         .route("/api/find", post(find_consoles))
@@ -151,6 +159,14 @@ struct Which {
 async fn find(a: &App, name: &str) -> Result<Version, Refused> {
     let found = load(a).await?.into_iter().find(|v| v.name == name);
     found.ok_or_else(|| Refused(StatusCode::NOT_FOUND, "That backup is not in the folder any more".into()))
+}
+/// A game's picture, which a backup brought along (`ns2_core::told`).
+async fn cover(State(a): Shared, axum::extract::Path(title): axum::extract::Path<String>) -> Response {
+    let file = a.root().ok().and_then(|r| ns2_core::told::cover(&r, &title));
+    match file.and_then(|f| std::fs::read(f).ok()) {
+        Some(b) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 async fn version(State(a): Shared, Query(w): Query<Which>) -> Answer {
     let v = find(&a, &w.name).await?;

@@ -106,6 +106,33 @@ async fn versions_share_what_did_not_change() {
     assert!(b.run().await.made.is_none());
 }
 
+/// The console hears which state of each save is in the backup, and never one that is not; the games' pictures come along.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_console_hears_what_is_in_it() {
+    let b = Bench::new("told").await;
+    b.save(7, "Anna", 1, b"level 1");
+    b.save(8, "Ben", 5, b"level 5");
+    b.console.old.store(true, SeqCst);
+    assert!(b.run().await.made.is_some());
+    let cover = crate::told::cover(&b.root(), KART).unwrap();
+    assert!(b.console.told.lock().unwrap().is_empty() && !cover.exists());
+
+    b.console.old.store(false, SeqCst);
+    assert!(b.run().await.made.is_none()); // also when there was nothing to copy
+    let told = || b.console.told.lock().unwrap().iter().copied().collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(told(), [(7, 1), (8, 5)].into());
+    assert_eq!(std::fs::read(&cover).unwrap(), crate::stand_in::COVER.repeat(20));
+
+    b.save(7, "Anna", 2, b"level 2");
+    b.save(8, "Ben", 6, b"level 6");
+    b.console.in_use().insert(8); // the game runs: its save in the backup stays the older one
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(b.run().await.made.is_some());
+    assert_eq!(told(), [(7, 2)].into());
+    assert_eq!(history(&b.root()).unwrap().len(), 2); // the pictures' folder is no version
+    assert!(crate::told::cover(&b.root(), "../../../../etc/x").is_none() && crate::told::cover(&b.root(), "0100").is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_save_in_use_keeps_its_last_copy() {
     let b = Bench::new("in-use").await;

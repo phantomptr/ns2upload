@@ -17,6 +17,36 @@ struct Engine {
     app: Arc<App>,
 }
 
+/// The page of thanks finds everything beside it, and has names and nothing else about anybody.
+#[tokio::test]
+async fn the_page_of_thanks_is_whole() {
+    let dir = std::env::temp_dir().join(format!("ns2-thanks-{}", std::process::id()));
+    let app = App::new(dir.clone(), false).unwrap();
+    let get = |path: String| {
+        let r = Request::get(path).header(header::HOST, "localhost:1").body(Body::empty()).unwrap();
+        let app = app.clone();
+        async move {
+            let r = router(app).oneshot(r).await.unwrap();
+            let status = r.status().as_u16();
+            (status, String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap())
+        }
+    };
+    assert_eq!(get("/thanks".into()).await.0, 308);
+    let mut all = get("/thanks/".into()).await.1;
+    for file in ["thanks.css", "thanksSky.css", "thanks.js", "starHeart.js", "supporters.json"] {
+        assert!(all.contains(file), "nobody asks for {file}");
+        let (status, text) = get(format!("/thanks/{file}")).await;
+        assert_eq!(status, 200, "{file}");
+        all += &text;
+        if file.ends_with(".json") {
+            let list: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(list.as_object().unwrap().len(), 2);
+            assert!(list["anonymous"].is_u64() && list["names"].as_array().unwrap().iter().all(|n| n.as_str().is_some_and(|n| !n.is_empty())));
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 impl Engine {
     /// A console that knows this engine, with a game's save and a program.
     async fn new(name: &str) -> Self {
@@ -90,6 +120,9 @@ async fn backs_up_when_the_console_comes_and_puts_back() {
     let name = v[0]["name"].as_str().unwrap().replace(' ', "%20");
     let one = e.get(&format!("/api/version?name={name}")).await;
     assert_eq!(one["saves"][0]["name"], "Kart (Anna)");
+    let title = one["saves"][0]["folder"].as_str().unwrap().rsplit('/').next().unwrap();
+    let cover = |t: &str| e.ask(Request::get(format!("/cover/{t}")).header(header::HOST, "localhost:1").body(Body::empty()).unwrap());
+    assert_eq!((cover(title).await.0, cover("0100000000009999").await.0, cover("..%2F..%2Fengine.json").await.0), (200, 404, 404));
     let files = e.get(&format!("/api/files?name={name}&path=setup/switch")).await;
     assert_eq!(files, json!([{ "name": "app", "folder": true, "files": 1, "bytes": 5 }]));
 

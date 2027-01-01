@@ -9,6 +9,7 @@
 
 #include "ava1_data.h"
 #include "ava1_ns2_gen.h"
+#include "ava1_recv.h"
 #include "ava1_thread.h"
 #include "ava1_wire.h"
 #include "policy.h"
@@ -84,11 +85,28 @@ static void finish(int state, const char *why) {
     fprintf(stderr, "[restore] %s%s\n", state == AVA1_RESTORE_DONE ? "done" : "not done: ", why);
 }
 
+/* Small files that just arrived may be safe only in AVA1's log for some seconds, and it makes one again that is missing by then. So
+ * before they are moved or deleted: all of them in their place. */
+static int arrived(void) { return ava1_recv_settle(NS2_RESTORE_DIR, 1); }
+
+static void *refuse(void *arg) {
+    (void)arg;
+    if (arrived() != 0) fprintf(stderr, "[restore] some of the refused files may come back; the next restore deletes them\n");
+    swap_clean(WORK);
+    finish(AVA1_RESTORE_FAILED, "It was refused on the console");
+    return NULL;
+}
+
 static void *work(void *arg) {
     char why[300] = "";
     swap_t s;
     int rc, i;
     (void)arg;
+    if (arrived() != 0) {
+        swap_clean(WORK);
+        finish(AVA1_RESTORE_FAILED, "The SD card is still busy with the files that just arrived. Nothing was changed: try again in a minute");
+        return NULL;
+    }
     appletBeginBlockingHomeButton(0); /* a game must not start on half of its save */
     saves_close_all();
     for (i = 0; i < 100 && !saves_all_closed(); i++) svcSleepThread(50000000);
@@ -115,7 +133,7 @@ void restore_answer(int yes) {
     }
     pthread_mutex_unlock(&g_mu);
     if (go && ava1_thread_start(work, NULL, NULL) != 0) finish(AVA1_RESTORE_FAILED, "The console could not start it");
-    if (no) {
+    if (no && ava1_thread_start(refuse, NULL, NULL) != 0) {
         swap_clean(WORK);
         finish(AVA1_RESTORE_FAILED, "It was refused on the console");
     }

@@ -1,6 +1,6 @@
 # The plugin, and the object that carries it into the program. Part of ../Makefile.
 # What the program has and the plugin has not: the screen, and the plugin.
-PLUGIN := $(BUILD)/plugin/main.o $(filter-out $(BUILD)/main.o $(BUILD)/background.o,$(OWN)) \
+PLUGIN := $(BUILD)/plugin/main.o $(filter-out $(addprefix $(BUILD)/,main.o background.o screen.o view.o paint.o games.o),$(OWN)) \
 	$(AVA1_OBJ) $(BUILD)/plugin_runtime.o $(BUILD)/plugin_server.o
 
 # Without libounce's large allocator, whose fixed costs do not fit.

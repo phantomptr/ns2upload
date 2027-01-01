@@ -88,6 +88,10 @@ code { font: 0.86em ui-monospace, "SF Mono", Menlo, Consolas, monospace; backgro
 .card p, .card ul { color: var(--muted); }
 .card.link { color: var(--text); }
 .card.link:hover { border-color: var(--accent); text-decoration: none; }
+/* The night sky of the page behind it (thanksSky.css in the program). */
+.thanks { display: block; margin-top: 16px; padding: 30px 24px; border-radius: 18px; color: #fff0df; text-align: center; background: radial-gradient(30rem 12rem at 50% 0, rgb(255 79 123 / 0.34), transparent 70%), radial-gradient(34rem 12rem at 50% 110%, rgb(255 180 94 / 0.28), transparent 70%), linear-gradient(#140a22, #45163f); }
+.thanks:hover { text-decoration: none; box-shadow: 0 0 0 2px #ff4f7b; }
+.thanks p { margin-top: 6px; color: #ffc3d2; }
 .plain { padding: 0; list-style: none; }
 .note { margin-top: 16px; color: var(--muted); font-size: 14.5px; }
 
