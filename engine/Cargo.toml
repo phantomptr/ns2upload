@@ -5,7 +5,7 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 license = "GPL-3.0-or-later"
-version = "0.0.7"
+version = "0.0.8"
 
 [workspace.dependencies]
 # The same version as the third_party/ava1 submodule's tag, which the helper is built from: move both together.
