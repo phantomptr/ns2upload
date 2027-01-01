@@ -11,6 +11,7 @@ mod push;
 pub mod restore;
 #[cfg(any(test, feature = "stand-in"))]
 pub mod stand_in;
+pub mod told;
 pub mod transfer;
 pub mod versions;
 

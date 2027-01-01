@@ -37,6 +37,8 @@
 ## Next: 0.0.7
 
 - [x] 2026-12-31: a page that thanks the supporters, in the program and on the website, and the same names in the README.
+- [x] 2027-01-01: AVA1 1.0.36 on both ends. Before a restore moves files that have just arrived, AVA1 puts all of them in their place.
+- [x] 2027-01-01: a real screen on the TV: covers, what is not in a backup yet, what is being copied, pairing, putting back, thanks. Covers on the page too. Tried on the Switch 2.
 
 ## Not tried
 

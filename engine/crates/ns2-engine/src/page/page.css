@@ -77,6 +77,9 @@ footer a:hover { color: var(--now); }
 .things { list-style: none; }
 .things li { border-top: 1.5px solid var(--rail); }
 .thing { display: grid; grid-template-columns: 1fr auto auto; gap: 0 1.25rem; align-items: center; padding: .55rem 0; min-height: 3.5rem; }
+.game { grid-template-columns: auto 1fr auto auto; }
+.game > :first-child { width: 3.5rem; height: 3.5rem; border-radius: .7rem; }
+.cover { display: grid; place-items: center; background: var(--field); color: var(--soft); font-size: 1.5rem; font-weight: 700; }
 .thing > div { min-width: 0; overflow-wrap: anywhere; }
 .thing small { display: block; }
 .thing .size { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -118,5 +121,9 @@ body.drop { outline: .4rem dashed var(--now); outline-offset: -.8rem; }
   .thing { grid-template-columns: 1fr auto; }
   .thing .size { grid-column: 1; grid-row: 2; }
   .thing button.quiet { grid-column: 2; grid-row: 1 / span 2; }
+  .game { grid-template-columns: auto 1fr auto; }
+  .game > :first-child { grid-row: 1 / span 2; }
+  .game .size { grid-column: 2; }
+  .game button.quiet { grid-column: 3; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } html { scroll-behavior: auto; } }

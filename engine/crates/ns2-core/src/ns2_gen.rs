@@ -22,6 +22,10 @@ pub const METHOD_RESTORE_ASK: u16 = 9;
 pub const METHOD_RESTORE_STATE: u16 = 10;
 /// RPC `helper.mode`: empty request, `HelperMode` reply. A helper without it is the program.
 pub const METHOD_HELPER_MODE: u16 = 11;
+/// RPC `backup.done`: `BackupDone` request, empty reply. A finished backup, for the console's screen. A helper without it does not show one.
+pub const METHOD_BACKUP_DONE: u16 = 12;
+/// RPC `game.cover`: `CoverRef` request, `GameCover` reply: the picture the HOME menu shows for a game, in parts.
+pub const METHOD_GAME_COVER: u16 = 13;
 /// `RestoreState.state`: nothing asked for.
 pub const RESTORE_IDLE: u8 = 0;
 /// `RestoreState.state`: waiting for a button on the console.
@@ -456,11 +460,155 @@ impl Message for HelperMode {
     }
 }
 
+/// A save as it is in a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SavedState {
+    /// `SaveInfo.save_id`.
+    pub save_id: u64,
+    /// `SaveInfo.commit` of the copy.
+    pub commit: u64,
+}
+
+impl Message for SavedState {
+    const NAME: &'static str = "SavedState";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.u64(self.save_id);
+        w.u64(self.commit);
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.save_id = r.u64()?;
+        m.commit = r.u64()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
+/// What a finished backup has.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BackupDone {
+    /// Where it is, for people.
+    pub computer: String,
+    /// One entry per save that was read.
+    pub saves: Vec<SavedState>,
+}
+
+impl Message for BackupDone {
+    const NAME: &'static str = "BackupDone";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.str(&self.computer)?;
+        w.records(&self.saves)?;
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.computer = r.str()?;
+        m.saves = r.records::<SavedState>()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
+/// A part of a game's picture.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CoverRef {
+    /// The game.
+    pub title_id: u64,
+    /// From which byte on.
+    pub at: u32,
+}
+
+impl Message for CoverRef {
+    const NAME: &'static str = "CoverRef";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.u64(self.title_id);
+        w.u32(self.at);
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.title_id = r.u64()?;
+        m.at = r.u32()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
+/// The `game.cover` reply.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GameCover {
+    /// Bytes of the whole picture, a JPEG; 0: the game has none.
+    pub size: u32,
+    /// The next ones.
+    pub part: Vec<u8>,
+}
+
+impl Message for GameCover {
+    const NAME: &'static str = "GameCover";
+
+    fn encode_into(&self, w: &mut Writer) -> Result<(), EncodeError> {
+        w.u32(self.size);
+        w.bytes(&self.part)?;
+        w.u16(0);
+        Ok(())
+    }
+
+    fn decode(b: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader::new(b);
+        let mut m = Self::default();
+        m.size = r.u32()?;
+        m.part = r.bytes()?;
+        let ext_n = r.u16()?;
+        for _ in 0..ext_n {
+            let tag = r.u16()?;
+            let len = r.u32()? as usize;
+            let v = r.take(len)?;
+            let _ = (tag, v);
+        }
+        r.finish()?;
+        Ok(m)
+    }
+}
+
 /// The extension's conformance helpers.
 pub mod conformance {
 use super::*;
 /// Every message and struct, by name (conformance tests).
-pub const ALL: &[&str] = &["SaveInfo", "SaveList", "SaveRef", "SaveOpened", "SaveClosed", "CardEntry", "CardList", "RestoreBegun", "RestoreAsk", "RestoreState", "HelperMode", ];
+pub const ALL: &[&str] = &["SaveInfo", "SaveList", "SaveRef", "SaveOpened", "SaveClosed", "CardEntry", "CardList", "RestoreBegun", "RestoreAsk", "RestoreState", "HelperMode", "SavedState", "BackupDone", "CoverRef", "GameCover", ];
 
 #[doc(hidden)]
 pub fn sample(name: &str, rng: &mut SplitMix) -> Option<Vec<u8>> {
@@ -476,6 +624,10 @@ pub fn sample(name: &str, rng: &mut SplitMix) -> Option<Vec<u8>> {
         "RestoreAsk" => RestoreAsk { what: rng.ascii(20), version: rng.ascii(20), }.to_bytes().ok(),
         "RestoreState" => RestoreState { state: rng.next_u64() as u8, done: rng.next_u64() as u32, total: rng.next_u64() as u32, message: rng.ascii(20), }.to_bytes().ok(),
         "HelperMode" => HelperMode { background: rng.next_u64() as u8, game: rng.next_u64(), }.to_bytes().ok(),
+        "SavedState" => SavedState { save_id: rng.next_u64(), commit: rng.next_u64(), }.to_bytes().ok(),
+        "BackupDone" => BackupDone { computer: rng.ascii(20), saves: vec![SavedState::default(); rng.below(3) as usize], }.to_bytes().ok(),
+        "CoverRef" => CoverRef { title_id: rng.next_u64(), at: rng.next_u64() as u32, }.to_bytes().ok(),
+        "GameCover" => GameCover { size: rng.next_u64() as u32, part: { let n = rng.below(41) as usize; let mut v = vec![0u8; n]; rng.fill(&mut v); v }, }.to_bytes().ok(),
         _ => None,
     }
 }
@@ -497,6 +649,10 @@ pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Result<Vec<u8>, String>> {
         "RestoreAsk" => rt::<RestoreAsk>(bytes),
         "RestoreState" => rt::<RestoreState>(bytes),
         "HelperMode" => rt::<HelperMode>(bytes),
+        "SavedState" => rt::<SavedState>(bytes),
+        "BackupDone" => rt::<BackupDone>(bytes),
+        "CoverRef" => rt::<CoverRef>(bytes),
+        "GameCover" => rt::<GameCover>(bytes),
         _ => return None,
     })
 }

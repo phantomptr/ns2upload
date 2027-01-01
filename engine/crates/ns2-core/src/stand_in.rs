@@ -23,6 +23,8 @@ use crate::ns2_gen::{self, CardEntry, CardList, RestoreBegun, RestoreState, Save
 
 /// The helper's paths start with "/", and a missing one is said as the C library says it.
 struct Card(FolderHost, Arc<Console>);
+/// The stand-in's games all have this picture, 20 times.
+pub const COVER: &[u8] = b"\xff\xd8\xff\xe0cover";
 impl Console {
     pub fn in_use(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
         self.in_use.lock().unwrap()
@@ -76,6 +78,10 @@ pub struct Console {
     /// The helper as a plugin, with this game open.
     pub background: Mutex<Option<u64>>,
     failed: Mutex<Option<String>>,
+    /// A helper from before 0.0.7: it knows neither backup.done nor game.cover.
+    pub old: std::sync::atomic::AtomicBool,
+    /// What the last finished backup has: save and commit number.
+    pub told: Mutex<Vec<(u64, u64)>>,
     pub saves: Mutex<Vec<SaveInfo>>,
     /// Saves a running game holds.
     pub in_use: Mutex<HashSet<u64>>,
@@ -270,6 +276,15 @@ impl Bench {
                     None => RpcReply { status: gen::ERR_UNKNOWN_METHOD, body: vec![] }, // as an older helper
                 },
                 ns2_gen::METHOD_SAVE_CLOSE => ok(SaveClosed { too_deep: 3 }.to_bytes().unwrap()),
+                ns2_gen::METHOD_BACKUP_DONE if !c.old.load(SeqCst) => {
+                    *c.told.lock().unwrap() = ns2_gen::BackupDone::decode(body).unwrap().saves.iter().map(|s| (s.save_id, s.commit)).collect();
+                    ok(vec![])
+                }
+                ns2_gen::METHOD_GAME_COVER if !c.old.load(SeqCst) => {
+                    let at = ns2_gen::CoverRef::decode(body).unwrap().at as usize;
+                    let all = COVER.repeat(20);
+                    ok(ns2_gen::GameCover { size: all.len() as u32, part: all[at..(at + 50).min(all.len())].to_vec() }.to_bytes().unwrap())
+                }
                 _ => RpcReply { status: gen::ERR_UNKNOWN_METHOD, body: vec![] },
             }
         });

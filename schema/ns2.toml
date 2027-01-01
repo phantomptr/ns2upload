@@ -52,6 +52,18 @@ value = 11
 doc = "RPC `helper.mode`: empty request, `HelperMode` reply. A helper without it is the program."
 
 [[const]]
+name = "METHOD_BACKUP_DONE"
+ty = "u16"
+value = 12
+doc = "RPC `backup.done`: `BackupDone` request, empty reply. A finished backup, for the console's screen. A helper without it does not show one."
+
+[[const]]
+name = "METHOD_GAME_COVER"
+ty = "u16"
+value = 13
+doc = "RPC `game.cover`: `CoverRef` request, `GameCover` reply: the picture the HOME menu shows for a game, in parts."
+
+[[const]]
 name = "RESTORE_IDLE"
 ty = "u8"
 value = 0
@@ -171,4 +183,36 @@ doc = "Which helper answers: the program with its screen, or the plugin behind e
 fields = [
   { name = "background", ty = "u8", doc = "1: the plugin. It has no screen, so it cannot pair or put anything back." },
   { name = "game", ty = "u64", doc = "The game that is open, as far as the plugin knows; 0: none." },
+]
+
+[[struct]]
+name = "SavedState"
+doc = "A save as it is in a backup."
+fields = [
+  { name = "save_id", ty = "u64", doc = "`SaveInfo.save_id`." },
+  { name = "commit", ty = "u64", doc = "`SaveInfo.commit` of the copy." },
+]
+
+[[struct]]
+name = "BackupDone"
+doc = "What a finished backup has."
+fields = [
+  { name = "computer", ty = "str", doc = "Where it is, for people." },
+  { name = "saves", ty = "records", of = "SavedState", doc = "One entry per save that was read." },
+]
+
+[[struct]]
+name = "CoverRef"
+doc = "A part of a game's picture."
+fields = [
+  { name = "title_id", ty = "u64", doc = "The game." },
+  { name = "at", ty = "u32", doc = "From which byte on." },
+]
+
+[[struct]]
+name = "GameCover"
+doc = "The `game.cover` reply."
+fields = [
+  { name = "size", ty = "u32", doc = "Bytes of the whole picture, a JPEG; 0: the game has none." },
+  { name = "part", ty = "bytes", doc = "The next ones." },
 ]

@@ -25,6 +25,9 @@ When an update or a mod breaks something, you put back the version that worked.<
 
 ![The page: moments on the left, what was on the console then on the right, each with a button to put it back](docs/page.png)
 
+![On the TV: the games with saves on the console, and which of them saved something since the last backup](docs/tv.png)
+
+- **Shows what is not backed up yet:** the TV has the covers of your games, with a dot on each that saved since the last backup.
 - **Everything but your games:** all saves of all users, homebrew, settings, mods and kaiHEN itself.
 - **By itself:** after you close a game, without opening anything on the console ("Background"), or each time you open NS2Upload there.
 - **Finds the good one:** updates of the system and kaiHEN stand between the backups, so you see which one is from before.

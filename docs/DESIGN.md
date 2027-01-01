@@ -157,6 +157,15 @@ The top of the card comes from the helper's own list, a folder from AVA1's list 
 - **Leaving out:** a tick is kept until the next backup, which then remembers it like `--without`: the backup folder stays the only place that knows.
 - **No deleting or renaming:** what changes the card asks on the console, and that would need calls of its own.
 
+### The screen on the TV
+
+- **The same idea as the page:** a line of time; blue is what is on the console now, coral is what is from before. So a game whose save is newer than the last backup has a blue dot.
+- **Whether a save is in a backup** the console cannot know: a download that ended says nothing about the version being finished. So the computer tells it (`backup.done`) after the version has its final name: the commit number of each save that was read. One that was in use is not named, and keeps its dot. Kept in `/config/ns2upload/last-backup.txt`.
+- **Drawn by ourselves** (`paint.c`, `view.c`), into the system's frame buffer, with the console's own font. No graphics library: a screen that mostly stands still needs none, and it is painted only when something changed or moves. `view.c` knows nothing of the console, so `helper/tests/test_view.c` draws every page on the PC; the pictures in this repository come from there.
+- **Without a picture** (no font, no frame buffer) the program writes the old text instead. Emutron tests that one.
+- **A question must have been on the TV for 0.6 s** before a button answers it: X may have been meant for something else.
+- **Covers** come from the console (`game.cover`) after a backup and stay in `.covers` in the backup folder, so a game that was deleted still has one.
+
 ### The setup
 
 Everything on the SD card except `/Nintendo`, the helper's own folder and copies of games. A list of known folders was tried first and missed things: homebrew also keeps its files at the top of the card (like `/retroarch`). Copies of games have to stay out because people keep them inside the setup. The rule: any file over 256 MiB, and installers and disc images over 16 MiB. Each version records what was left out, and `--without <folder>` leaves out more.

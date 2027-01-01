@@ -17,6 +17,7 @@
 #include "ava1_thread.h"
 #include "ava1_wire.h"
 #include "card.h"
+#include "marks.h"
 #include "nx_posix.h"
 #include "nx_threads.h"
 #include "policy.h"
@@ -105,6 +106,7 @@ static int rpc(uint16_t method, const uint8_t *body, uint32_t len, uint8_t *out,
     rc = ava1_data_rpc(method, body, len, out, cap, out_len);
     if (rc == -1) rc = card_rpc(method, out, cap, out_len);
     if (rc == -1) rc = restore_rpc(method, body, len, out, cap, out_len);
+    if (rc == -1) rc = marks_rpc(method, body, len, out, cap, out_len);
     if (rc == -1) rc = saves_rpc(method, body, len, out, cap, out_len);
     if (rc != -1) return rc;
     if (method != AVA1_METHOD_NODE_INFO) return AVA1_ERR_UNKNOWN_METHOD;
@@ -232,7 +234,63 @@ int node_stop(void) {
     return 1;
 }
 
+/* ---- what goes over the network (the Makefile leads AVA1's calls here) ---- */
+static _Atomic uint64_t g_carried;
+ssize_t __real_send(int s, const void *b, size_t n, int flags);
+ssize_t __wrap_send(int s, const void *b, size_t n, int flags) {
+    ssize_t k = __real_send(s, b, n, flags);
+    if (k > 0) g_carried += (uint64_t)k;
+    return k;
+}
+ssize_t __real_recv(int s, void *b, size_t n, int flags);
+ssize_t __wrap_recv(int s, void *b, size_t n, int flags) {
+    ssize_t k = __real_recv(s, b, n, flags);
+    if (k > 0) g_carried += (uint64_t)k;
+    return k;
+}
+
+static void look_at(ava1_job_t *j, void *ctx) {
+    node_traffic_t *t = ctx;
+    if (!j->attached || j->finished || j->concluded_ms) return;
+    if (j->kind == AVA1_JOB_UPLOAD) {
+        t->receiving = 1;
+        t->got += j->bytes_received;
+        t->total += j->have_manifest ? j->m.bytes : 0;
+    } else if (j->kind == AVA1_JOB_DOWNLOAD) t->sending = 1;
+    else return;
+    snprintf(t->root, sizeof t->root, "%.255s", j->kind == AVA1_JOB_DOWNLOAD && j->src[0] ? j->src : j->root);
+}
+void node_traffic(node_traffic_t *out) {
+    static node_traffic_t last;
+    static uint64_t carried, at, active;
+    uint64_t now = ava1_mono_ms(), c = g_carried, rate = now > at ? (c - carried) * 1000 / (now - at) : 0;
+    node_traffic_t t;
+    memset(&t, 0, sizeof t);
+    ava1_job_foreach(look_at, &t);
+    t.rate = at && last.rate ? (last.rate * 3 + rate) / 4 : rate;
+    carried = c;
+    at = now;
+    if (t.sending || t.receiving) active = now;
+    else if (last.root[0] && now - active < 1500) { /* a backup is one short transfer after the other */
+        uint64_t r = t.rate;
+        t = last;
+        t.rate = r;
+    }
+    *out = last = t;
+}
+
+int node_known(void) {
+    static ava1_peers_t p;
+    return ava1_peers_load(&p, NS2_STATE_DIR "/peers") == 0 ? p.n : -1;
+}
+
 void node_open_pairing(void) { ava1_server_open_pairing(PAIRING_S); }
+void node_close_pairing(void) {
+    ava1_server_open_pairing(0);
+    pthread_mutex_lock(&g_mu);
+    g_asking[0] = 0;
+    pthread_mutex_unlock(&g_mu);
+}
 
 void node_state(node_state_t *out) {
     ava1_online_t on[4];

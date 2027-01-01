@@ -55,6 +55,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/thanks/starHeart.js", file("text/javascript; charset=utf-8", include_str!("page/thanks/starHeart.js")))
         .route("/thanks/supporters.json", file("application/json", include_str!("page/thanks/supporters.json")))
         .route("/phone.svg", get(phone))
+        .route("/cover/{title}", get(cover))
         .route("/api/state", get(state))
         .route("/api/settings", post(settings))
         .route("/api/find", post(find_consoles))
@@ -158,6 +159,14 @@ struct Which {
 async fn find(a: &App, name: &str) -> Result<Version, Refused> {
     let found = load(a).await?.into_iter().find(|v| v.name == name);
     found.ok_or_else(|| Refused(StatusCode::NOT_FOUND, "That backup is not in the folder any more".into()))
+}
+/// A game's picture, which a backup brought along (`ns2_core::told`).
+async fn cover(State(a): Shared, axum::extract::Path(title): axum::extract::Path<String>) -> Response {
+    let file = a.root().ok().and_then(|r| ns2_core::told::cover(&r, &title));
+    match file.and_then(|f| std::fs::read(f).ok()) {
+        Some(b) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 async fn version(State(a): Shared, Query(w): Query<Which>) -> Answer {
     let v = find(&a, &w.name).await?;

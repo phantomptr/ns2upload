@@ -216,6 +216,20 @@ Results:
 - Switch 2, with 1.0.34 or a 1.0.35 before the last: files of 114 and 229 MiB with a break every 4 s, the same each time; a download closed in the middle and started again, only the rest came; closing the program while it lists a big folder.
 - Console program `bfe44f7b…`; Background was switched off again.
 
+### 0.0.7, a screen on the TV, with AVA1 1.0.36 — 2027-01-01
+
+Results on the Switch 2, in this order, each with the build of that moment; the console program only got words and two small fixes after the first lines:
+
+- AVA1 1.0.36: 3000 tiny files sent; a file added right after a download is in the next one; the same for a backup; the 3000 files through 6 breaks; 150 of 300 files put back and read again, the same.
+- The screen: every page but "first time", "no network" and "cannot start" was seen there: home with the covers, scrolling, sending with its bar, downloading, pairing and its code, Back from it, the question before putting something back, Thank you. About 28 pictures a second while the whole screen moves. Upload 10 MiB/s and download 11 MiB/s with the screen moving, as before.
+- After a backup the console said that the saves of all games are in it. That a game which saves again gets its dot was tried only with made-up data on the PC.
+- `tools/cut_off.py` 10 rounds against the program and the plugin; closing it; a backup through the plugin, with the covers.
+- All pages with made-up data on the PC (`helper/tests/test_view.c`), with the address sanitizer, in light and dark.
+
+Found on the way, also in 0.0.6: `ns2 get` or a backup killed in the middle and started again within about 10 s got the console's list of the folder from before, and missed what had changed since. To the console it looked like a broken connection. Emutron showed it once in some 50 runs, then always with a slow card (`ns2 get` 14 of 14). Now a new run calls the old download off first: 14 of 14 right, and right on the Switch 2. The first version of that fix started the list anew after each break; Emutron caught it.
+
+A restore moves files that have just arrived. AVA1 1.0.36 says that it may still make some of them again from its log for some seconds, so they are settled first. We never saw it go wrong: neither Emutron's power cuts at every step nor a test for it did, with or without that.
+
 ### The page of thanks — 2026-12-31
 
 In Chromium, 1200 and 390 px wide, in the program and as on the website: all names are there as text, the one under the pointer lights up its star, "Pause" stops the names in the middle, nothing moves for those who asked their system for less motion, and the way back works in both places.

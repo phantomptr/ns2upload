@@ -38,6 +38,20 @@ pub(crate) async fn open_download(s: &Session, id: [u8; 16], src: &str, flags: u
     }
 }
 
+/// Before this run opens a download for the first time. `note` is a file that is there while one is running, with its id: if
+/// it is there now, an earlier run died in the middle. To the console that looks like a connection that broke, and for some
+/// seconds it would go on with its list of the folder from then, without what has changed since. So that one is called off.
+/// Once in a run: after a break of its own, going on with that list is right.
+pub(crate) async fn begin(s: &Session, id: [u8; 16], src: &str, flags: u32, note: &Path) -> Result<(), SendError> {
+    let hex = ava1::hex::encode(&id);
+    if std::fs::read_to_string(note).is_ok_and(|n| n == hex) {
+        let (job, _) = open_download(s, id, src, flags, 0).await?;
+        cancel(job).await;
+    }
+    std::fs::create_dir_all(note.parent().unwrap_or(Path::new(".")))?;
+    Ok(std::fs::write(note, hex)?)
+}
+
 /// A file that a program on the console has open for writing. The console lets nobody else read it, or even look
 /// at it, so the helper lists it without any permission; every other file has some.
 pub(crate) fn in_use(e: &ava1::manifest::Entry) -> bool {
@@ -124,7 +138,7 @@ fn tidy(jobs: &Path) {
     let old = |e: &std::fs::DirEntry| e.metadata()?.modified()?.elapsed().map_err(std::io::Error::other);
     for job in std::fs::read_dir(jobs).into_iter().flatten().flatten() {
         if old(&job).is_ok_and(|age| age > NOTES) {
-            let _ = std::fs::remove_dir_all(job.path());
+            let _ = std::fs::remove_dir_all(job.path()).or_else(|_| std::fs::remove_file(job.path()));
         }
     }
 }
@@ -153,7 +167,8 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
         h.update(&(part.len() as u64).to_le_bytes()).update(part);
     }
     let id: [u8; 16] = h.finalize().as_bytes()[..16].try_into().unwrap();
-    let (mut single, mut had) = (None, None);
+    let note = jobs_dir.join(format!("{}.running", ava1::hex::encode(&id)));
+    let (mut single, mut had, mut begun) = (None, None, false);
     let mut attempt = async |s: Session| {
         let r = async {
             let single = match single {
@@ -161,6 +176,10 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
                 None => *single.insert(lone(&s, id, path).await?),
             };
             let flags = if single { gen::JF_SINGLE_FILE } else { 0 };
+            if !begun {
+                begin(&s, id, path, flags, &note).await?;
+                begun = true;
+            }
             let (mut job, m) = open_download(&s, id, path, flags, CREDIT).await?;
             let paths = || m.entries.iter().map(|e| e.path.as_str());
             let twice = || names::clash(paths()).map(|(a, b)| format!("{a:?} and {b:?} would be one file on this computer"));
@@ -210,6 +229,7 @@ pub async fn get(c: &Client, path: &str, folder: &Path) -> Res<Sent> {
     shown.abort();
     let r = result?;
     let _ = std::fs::remove_dir_all(job_dir(&jobs_dir, &id));
+    let _ = std::fs::remove_file(&note);
     let mixed = std::mem::take(&mut *progress.changed_files.lock().unwrap()).into_iter().collect();
     let sent = r.bytes.saturating_sub(had.unwrap_or(0));
     Ok(Sent { dest: to.display().to_string(), files: r.files, bytes: r.bytes, sent, twice: 0, seconds: started.elapsed().as_secs_f64(), mixed })

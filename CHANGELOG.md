@@ -2,7 +2,21 @@
 
 ## 0.0.7
 
-- A page that thanks everyone who supports NS2Upload and its sister apps: the link is at the bottom of NS2Upload's page.
+A new screen on your TV.
+
+- NS2Upload on the console now has a real screen instead of plain text. It shows the covers of your games, and a blue dot on each game that saved something since your last backup.
+- While something is copied you see what it is and how fast it goes. Pairing shows a large code, and the question before something is put back is easy to read from the couch. It follows the console's light or dark theme.
+- The first time, it shows what to do in three steps, with a code for your phone that leads to the download for your computer.
+- The page on your computer shows the covers next to your saves.
+
+Safer copies.
+
+- Many rare faults are fixed that could happen when the connection broke, the SD card was full or the power went at a bad moment. Some of them could leave an old or wrong file and call it done.
+- When NS2Upload was closed in the middle of a backup or download and started again within seconds, it could miss what had changed on the SD card in the meantime. The next backup had it.
+
+And a page that thanks everyone who supports NS2Upload and its sister apps: on the TV with R, and at the bottom of the page on your computer.
+
+The covers and blue dots come with the first backup after both the program on your computer and the one on the console are updated.
 
 To update from 0.0.5 or 0.0.6, press **Update** on the page, then **Update it on the console**. From an older version, replace both: the program on your computer and `ns2upload.nro` on the SD card. Your backups and settings stay.
 

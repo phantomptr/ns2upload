@@ -16,6 +16,8 @@ void saves_close_until(unsigned upto);
 /* Called all the time by the plugin: closes a save from which nobody has read for IDLE_S. A computer may stay
  * connected for days, and the one that opened it may have been cut off. */
 void saves_close_idle(void);
+/* The saves that are open, at most `max`; how many. None when that takes a while to find out. */
+int saves_open_now(uint64_t *ids, int max);
 /* 0: something is still being read in one; asked again later, it may have ended. */
 int saves_all_closed(void);
 

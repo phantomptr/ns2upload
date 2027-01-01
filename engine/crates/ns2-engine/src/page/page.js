@@ -216,7 +216,9 @@ function save(v, i) {
     i.old_because && `An older copy: ${i.old_because}`,
     i.too_deep && 'Something in it is nested too deep for the console to read',
   ];
-  return el('li', {}, el('div', { className: 'thing' }, el('div', {}, el('b', {}, i.name), ...notes.filter(Boolean).map((n) => el('small', {}, n))),
+  // Its picture from the HOME menu, once a backup has brought it along.
+  const cover = el('img', { src: `/cover/${i.folder.split('/').pop().slice(0, 16)}`, alt: '', width: 56, height: 56, loading: 'lazy', onerror: () => cover.replaceWith(el('span', { className: 'cover' }, [...i.name][0])) });
+  return el('li', {}, el('div', { className: 'thing game' }, cover, el('div', {}, el('b', {}, i.name), ...notes.filter(Boolean).map((n) => el('small', {}, n))),
     el('span', { className: 'size' }, size(i.bytes)), putBack(v, i.folder, i.name)));
 }
 

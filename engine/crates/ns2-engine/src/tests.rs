@@ -120,6 +120,9 @@ async fn backs_up_when_the_console_comes_and_puts_back() {
     let name = v[0]["name"].as_str().unwrap().replace(' ', "%20");
     let one = e.get(&format!("/api/version?name={name}")).await;
     assert_eq!(one["saves"][0]["name"], "Kart (Anna)");
+    let title = one["saves"][0]["folder"].as_str().unwrap().rsplit('/').next().unwrap();
+    let cover = |t: &str| e.ask(Request::get(format!("/cover/{t}")).header(header::HOST, "localhost:1").body(Body::empty()).unwrap());
+    assert_eq!((cover(title).await.0, cover("0100000000009999").await.0, cover("..%2F..%2Fengine.json").await.0), (200, 404, 404));
     let files = e.get(&format!("/api/files?name={name}&path=setup/switch")).await;
     assert_eq!(files, json!([{ "name": "app", "folder": true, "files": 1, "bytes": 5 }]));
 

@@ -24,6 +24,10 @@
 #define AVA1_METHOD_RESTORE_STATE 10ULL
 /* RPC `helper.mode`: empty request, `HelperMode` reply. A helper without it is the program. */
 #define AVA1_METHOD_HELPER_MODE 11ULL
+/* RPC `backup.done`: `BackupDone` request, empty reply. A finished backup, for the console's screen. A helper without it does not show one. */
+#define AVA1_METHOD_BACKUP_DONE 12ULL
+/* RPC `game.cover`: `CoverRef` request, `GameCover` reply: the picture the HOME menu shows for a game, in parts. */
+#define AVA1_METHOD_GAME_COVER 13ULL
 /* `RestoreState.state`: nothing asked for. */
 #define AVA1_RESTORE_IDLE 0ULL
 /* `RestoreState.state`: waiting for a button on the console. */
@@ -222,6 +226,70 @@ int ava1_helper_mode_decode(const uint8_t *buf, size_t len, ava1_helper_mode_t *
 int ava1_helper_mode_append(ava1_w_t *blob, const ava1_helper_mode_t *m);
 int ava1_helper_mode_next(ava1_r_t *it, ava1_helper_mode_t *out);
 int ava1_helper_mode_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* A save as it is in a backup. */
+typedef struct {
+    /* `SaveInfo.save_id`. */
+    uint64_t save_id;
+    /* `SaveInfo.commit` of the copy. */
+    uint64_t commit;
+} ava1_saved_state_t;
+
+int ava1_saved_state_encode(const ava1_saved_state_t *m, ava1_w_t *w);
+int ava1_saved_state_decode(const uint8_t *buf, size_t len, ava1_saved_state_t *m);
+
+int ava1_saved_state_append(ava1_w_t *blob, const ava1_saved_state_t *m);
+int ava1_saved_state_next(ava1_r_t *it, ava1_saved_state_t *out);
+int ava1_saved_state_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* What a finished backup has. */
+typedef struct {
+    /* Where it is, for people. */
+    const uint8_t *computer;
+    uint16_t computer_len;
+    /* One entry per save that was read. */
+    const uint8_t *saves;
+    uint32_t saves_len;
+    uint32_t saves_count;
+} ava1_backup_done_t;
+
+int ava1_backup_done_encode(const ava1_backup_done_t *m, ava1_w_t *w);
+int ava1_backup_done_decode(const uint8_t *buf, size_t len, ava1_backup_done_t *m);
+
+int ava1_backup_done_append(ava1_w_t *blob, const ava1_backup_done_t *m);
+int ava1_backup_done_next(ava1_r_t *it, ava1_backup_done_t *out);
+int ava1_backup_done_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* A part of a game's picture. */
+typedef struct {
+    /* The game. */
+    uint64_t title_id;
+    /* From which byte on. */
+    uint32_t at;
+} ava1_cover_ref_t;
+
+int ava1_cover_ref_encode(const ava1_cover_ref_t *m, ava1_w_t *w);
+int ava1_cover_ref_decode(const uint8_t *buf, size_t len, ava1_cover_ref_t *m);
+
+int ava1_cover_ref_append(ava1_w_t *blob, const ava1_cover_ref_t *m);
+int ava1_cover_ref_next(ava1_r_t *it, ava1_cover_ref_t *out);
+int ava1_cover_ref_count(const uint8_t *p, uint32_t len, uint32_t *count);
+
+/* The `game.cover` reply. */
+typedef struct {
+    /* Bytes of the whole picture, a JPEG; 0: the game has none. */
+    uint32_t size;
+    /* The next ones. */
+    const uint8_t *part;
+    uint32_t part_len;
+} ava1_game_cover_t;
+
+int ava1_game_cover_encode(const ava1_game_cover_t *m, ava1_w_t *w);
+int ava1_game_cover_decode(const uint8_t *buf, size_t len, ava1_game_cover_t *m);
+
+int ava1_game_cover_append(ava1_w_t *blob, const ava1_game_cover_t *m);
+int ava1_game_cover_next(ava1_r_t *it, ava1_game_cover_t *out);
+int ava1_game_cover_count(const uint8_t *p, uint32_t len, uint32_t *count);
 
 extern const char *const ava1_ns2_message_names[];
 extern const size_t ava1_ns2_message_count;
