@@ -358,7 +358,7 @@ async fn waits_until_a_stopped_one_has_written_its_last_file() {
     }
     close_after(&b, 60 << 20).await;
     let work = b.root().join(UNFINISHED);
-    let job = std::fs::read_dir(work.join(".jobs")).unwrap().next().unwrap().unwrap().path();
+    let job = std::fs::read_dir(work.join(".jobs")).unwrap().map(|e| e.unwrap().path()).find(|p| p.is_dir()).unwrap(); // beside the note `begin` makes
     let lock = std::fs::File::options().write(true).open(job.join("run.lock")).unwrap();
     lock.lock().unwrap(); // as AVA1 has it while something still writes
     let slot = part(&work.join(format!("saves/Anna/{KART}"))).join("slot");
