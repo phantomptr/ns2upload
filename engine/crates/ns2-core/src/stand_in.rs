@@ -44,6 +44,7 @@ impl JobHost for Card {
                 credit: 0,
                 staged: 0,
                 workers: 0,
+                run: open.run,
                 message: if busy {
                     self.1.busy_because.lock().unwrap().clone()
                 } else {
